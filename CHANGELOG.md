@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here.
 
-## [Unreleased]
+## [0.2.8] - The identity key file of the server may carry a byte order mark
 
 - **The identity key file of the server may carry a byte order mark:** a key saved as "UTF-8 with BOM" no longer refuses every token of the server; a file in another encoding is refused at start (shared module of the SDK).
 - **A plan or an audit file that is damaged or in another encoding is a message:** a plan file saved in another encoding ended the program with an unhandled error instead of saying it is not valid, and one damaged byte in the audit file made its whole tail unreadable.
