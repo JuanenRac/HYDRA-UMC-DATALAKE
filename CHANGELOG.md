@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+- **The coverage floor of the tests follows the measured value:** it goes from 91 to 92 percent, so a drop in the coverage of the tests is caught by the CI.
+
 ## [0.2.8] - The identity key file of the server may carry a byte order mark
 
 - **The identity key file of the server may carry a byte order mark:** a key saved as "UTF-8 with BOM" no longer refuses every token of the server; a file in another encoding is refused at start (shared module of the SDK).
