@@ -37,4 +37,4 @@ jobs:
           PYTHONPATH: src
       - name: Report the coverage and hold the floor
         run: |
-          python -m coverage report -m --fail-under=91
+          python -m coverage report -m --fail-under=92
