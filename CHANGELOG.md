@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **A number too large for a float is refused instead of failing with an overflow:** every check of a finite number now goes through one helper, and a test keeps `math.isfinite` from being called anywhere else in the package.
+
 - **The coverage floor of the tests follows the measured value:** it goes from 91 to 92 percent, so a drop in the coverage of the tests is caught by the CI.
 
 ## [0.2.8] - The identity key file of the server may carry a byte order mark

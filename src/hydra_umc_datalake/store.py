@@ -34,6 +34,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 from .windows import DEFAULT_STATS, parse_stats, percentile, percentile_fraction
+from hydra_umc_datalake.finite import is_finite
 
 logger = logging.getLogger("hydra_umc_datalake.downsample")
 
@@ -78,7 +79,7 @@ class Sample:
         for field, value in self.fields.items():
             if not field:
                 raise ValueError("field name must not be empty")
-            if not math.isfinite(value):
+            if not is_finite(value):
                 raise ValueError(f"field {field!r} must be a finite number, got {value}")
 
 
