@@ -41,6 +41,7 @@ from .store import (
     to_utc_iso8601,
 )
 from .windows import parse_stats
+from .host_guard import HostGuardMixin
 
 DEFAULT_MAX_REQUEST_BODY_BYTES = 1_048_576
 # Samples one POST /ingest/batch may carry (the body is also bounded in bytes).
@@ -283,7 +284,7 @@ def _sample_from_body(body: dict, server: "DatalakeServer") -> Sample:
     return sample
 
 
-class Handler(HealthRouteMixin, MetricsHandlerMixin, BaseHTTPRequestHandler):
+class Handler(HostGuardMixin, HealthRouteMixin, MetricsHandlerMixin, BaseHTTPRequestHandler):
     """``self.server`` is a ``DatalakeServer`` (below), which is what
     actually carries the ``TimeSeriesStore`` - that's the real seam that
     lets tests spin up a handler bound to a fresh in-memory store per
