@@ -19,6 +19,7 @@ import json
 import os
 from collections.abc import Mapping
 from http.server import BaseHTTPRequestHandler
+from typing import Any
 from urllib.parse import urlsplit
 
 _PACKAGE = (__package__ or __name__).split(".", 1)[0]
@@ -43,7 +44,7 @@ def _is_loopback(name: str) -> bool:
         return False
 
 
-def foreign_header(headers: Mapping[str, str], environ: Mapping[str, str] | None = None) -> str | None:
+def foreign_header(headers: Any, environ: Mapping[str, str] | None = None) -> str | None:
     """The header ("Host" or "Origin") that names something other than this machine, or None when both are fine. A request without them
     is not a browser's and passes."""
     env = os.environ if environ is None else environ
