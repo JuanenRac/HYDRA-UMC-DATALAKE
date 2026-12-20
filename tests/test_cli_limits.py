@@ -1,3 +1,5 @@
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
 """The limits of the HTTP API can be set on the command line, and without them the defaults are the ones the API always had."""
 
 from __future__ import annotations
