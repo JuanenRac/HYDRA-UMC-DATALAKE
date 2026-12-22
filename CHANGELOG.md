@@ -6,6 +6,7 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- The coverage floor is raised to 95 % of lines and branches, after tests for the failure edges of the HTTP routes (chunked, over-limit and stalled bodies on every route that reads one, a full disk, a driver error), of the start with a tier plan (periodic rounds, switch values, warnings) and of the live plan (damaged or oversized file, refused write, failed backup, rotated audit).
 - The lock of the shared tools records the current text of `tools/status_lights.py` and `tools/universal_readme_check.py`.
 - The name and e-mail of the author are now in the file headers.
 
