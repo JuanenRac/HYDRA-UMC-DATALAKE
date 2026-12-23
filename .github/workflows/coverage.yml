@@ -3,7 +3,7 @@
 # Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
 # GPL-3.0-or-later - see LICENSE
 #
-# Measures the line and branch coverage of src/ with the whole test suite and fails when it falls under the floor (91 %).
+# Measures the line and branch coverage of src/ with the whole test suite and fails when it falls under the floor (95 %).
 # =============================================================================
 name: Coverage floor
 
@@ -37,4 +37,4 @@ jobs:
           PYTHONPATH: src
       - name: Report the coverage and hold the floor
         run: |
-          python -m coverage report -m --fail-under=92
+          python -m coverage report -m --fail-under=95
