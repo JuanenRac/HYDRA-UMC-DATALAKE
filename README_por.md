@@ -106,6 +106,16 @@ flowchart LR
 * **Porque a identidade de repetição é `(source, kind, field, timestamp)`.** O contrato de telemetria normalizada não tem identificador de sequência/evento, pelo que um ponto exato repetido é tratado como uma repetição de rede incerta e é fundido com um comportamento determinístico de a última escrita prevalecer. Isto impede que linhas duplicadas distorçam contagens e agregados sem executar em silêncio uma limpeza destrutiva sobre os dados históricos. Quando o produtor envia uma `sequence` (o coletor de telemetria envia), ela faz parte da identidade, `(source, kind, field, timestamp, sequence)`: duas leituras diferentes do mesmo milissegundo são dois pontos, e só uma repetição da mesma sequência se substitui a si própria.
 * **Porque o `/stats/range` é um endpoint novo em vez de estender o `/stats`.** A forma `{"sampleCount": <int>}` do `/stats` já é real e testada - acrescentar-lhe campos seria uma alteração real e incompatível sem motivo, quando um segundo endpoint aditivo não custa nada.
 
+## 🖼️ Capturas de ecrã
+
+Capturadas numa bancada de testes com dados de exemplo inventados e sem qualquer instalação real por trás.
+
+<p align="center">
+  <img src="images/screenshots/api.png" alt="API HTTP local" width="100%">
+</p>
+
+<p align="center"><em>As amostras são guardadas, lidas e agrupadas por minuto através da API HTTP local.</em></p>
+
 ## ✨ Funcionalidades
 
 * 🗄️ **Armazenamento em SQLite:** armazenamento real de séries temporais, ACID e em disco, com o `sqlite3` da biblioteca padrão do Python. *(implementado)*
@@ -266,7 +276,7 @@ HYDRA-UMC-DATALAKE/
 ├── docs/                                        a referência da API e o guia de operação
 ├── systemd/                                     unidade de serviço para o CM5
 ├── tools/                                       executor de compilação e testes, subida de versão, validador de CI, geradores e verificações de README e imagens
-├── images/                                      faixa e imagens do README
+├── images/                                      Banner e capturas do README
 ├── .github/                                     fluxo de CI e modelos de questões
 ├── pyproject.toml                               metadados do pacote e dependências
 ├── hydra-umc.project.json                       manifesto: versão, maturidade, família

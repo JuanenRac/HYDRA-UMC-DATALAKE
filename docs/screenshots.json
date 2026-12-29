@@ -1,0 +1,27 @@
+{
+  "screens": [
+    {
+      "file": "api.png",
+      "alt": {
+        "en": "Local HTTP API",
+        "es": "API HTTP local",
+        "fr": "API HTTP locale",
+        "it": "API HTTP locale",
+        "de": "Lokale HTTP-API",
+        "zh": "本地 HTTP API",
+        "ja": "ローカル HTTP API",
+        "pt": "API HTTP local"
+      },
+      "caption": {
+        "en": "Samples are stored, read back and grouped by minute through the local HTTP API.",
+        "es": "Las muestras se guardan, se leen y se agrupan por minuto a través de la API HTTP local.",
+        "fr": "Les mesures sont enregistrées, relues et regroupées par minute via l'API HTTP locale.",
+        "it": "I campioni vengono salvati, riletti e raggruppati per minuto tramite l'API HTTP locale.",
+        "de": "Messwerte werden über die lokale HTTP-API gespeichert, gelesen und pro Minute zusammengefasst.",
+        "zh": "通过本地 HTTP API 存储、读取样本并按分钟聚合。",
+        "ja": "ローカル HTTP API でサンプルを保存し、読み出し、1分単位で集計します。",
+        "pt": "As amostras são guardadas, lidas e agrupadas por minuto através da API HTTP local."
+      }
+    }
+  ]
+}
