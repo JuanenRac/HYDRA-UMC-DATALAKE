@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- READMEs: the safety note says which real machines motion commands have moved (a 3D printer and a pick and place machine, not a CNC or a laser).
+
 ### Changed
 
 - The coverage floor is raised to 95 % of lines and branches, after tests for the failure edges of the HTTP routes (chunked, over-limit and stalled bodies on every route that reads one, a full disk, a driver error), of the start with a tier plan (periodic rounds, switch values, warnings) and of the live plan (damaged or oversized file, refused write, failed backup, rotated audit).
