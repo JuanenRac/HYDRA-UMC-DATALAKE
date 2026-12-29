@@ -106,6 +106,16 @@ flowchart LR
 * **Pourquoi l'identité de retry est `(source, kind, field, timestamp)`.** Le contrat de télémétrie normalisé n'a pas d'identifiant de séquence/événement ; un point exactement répété est donc traité comme un retry réseau incertain et consolidé selon une règle déterministe de dernière écriture gagnante. Cela empêche les doublons de fausser les comptes et agrégats sans nettoyage destructif global des données historiques. Quand le producteur envoie une `sequence` (le collecteur de télémétrie le fait), elle fait partie de l'identité, `(source, kind, field, timestamp, sequence)` : deux lectures différentes de la même milliseconde sont deux points, et seul un retry de la même séquence se remplace lui-même.
 * **Pourquoi `/stats/range` est un nouvel endpoint plutôt qu'une extension de `/stats`.** La forme existante de `/stats`, `{"sampleCount": <int>}`, est déjà réelle et testée - lui ajouter des champs serait un changement réel et cassant sans raison, alors qu'un second endpoint additif ne coûte rien.
 
+## 🖼️ Captures d'écran
+
+Capturées sur un banc d'essai avec des données d'exemple fictives et sans installation réelle derrière.
+
+<p align="center">
+  <img src="images/screenshots/api.png" alt="API HTTP locale" width="100%">
+</p>
+
+<p align="center"><em>Les mesures sont enregistrées, relues et regroupées par minute via l'API HTTP locale.</em></p>
+
 ## ✨ Fonctionnalités
 
 * 🗄️ **Stockage adossé à SQLite :** Stockage de séries chronologiques réel, ACID et sur disque avec `sqlite3` de la stdlib Python. *(implémenté)*
@@ -267,7 +277,7 @@ HYDRA-UMC-DATALAKE/
 ├── docs/                                        la référence de l'API et le guide d'exploitation
 ├── systemd/                                     unité de service pour la CM5
 ├── tools/                                       exécuteur de build et de tests, montée de version, validateur CI, générateurs et vérifications des README et des images
-├── images/                                      bannière et images du README
+├── images/                                      Bannière et captures du README
 ├── .github/                                     workflow CI et modèles de tickets
 ├── pyproject.toml                               métadonnées du paquet et dépendances
 ├── hydra-umc.project.json                       manifeste : version, maturité, famille

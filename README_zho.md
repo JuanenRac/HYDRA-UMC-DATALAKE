@@ -109,6 +109,16 @@ flowchart LR
 * **为何重试身份是 `(source, kind, field, timestamp)`。** 规范化遥测契约没有序列/事件 ID，因此完全重复的点被视为不确定的网络重试，并以确定性的最后写入获胜规则合并。这避免重复行扭曲计数和聚合，同时不会对历史数据执行全局破坏性清理。 当生产者发送 `sequence`（遥测收集器会发送）时，它也是身份的一部分，即 `(source, kind, field, timestamp, sequence)`：同一毫秒内的两个不同读数是两个点，只有相同序列的重试才会替换自身。
 * **为何 `/stats/range` 是一个新端点，而不是扩展 `/stats`。** `/stats` 现有的 `{"sampleCount": <int>}` 结构已经是真实且经过测试的——毫无理由地为其添加字段将是一次真实的破坏性变更，而增加一个附加的第二端点则不需要任何代价。
 
+## 🖼️ 屏幕截图
+
+在测试台上使用虚构的示例数据截取，背后没有真实的安装。
+
+<p align="center">
+  <img src="images/screenshots/api.png" alt="本地 HTTP API" width="100%">
+</p>
+
+<p align="center"><em>通过本地 HTTP API 存储、读取样本并按分钟聚合。</em></p>
+
 ## ✨ 功能
 
 * 🗄️ **SQLite 支持的存储：** 使用 Python 标准库 `sqlite3` 的真实、ACID、磁盘时序存储。*(已实现)*
@@ -269,7 +279,7 @@ HYDRA-UMC-DATALAKE/
 ├── docs/                                        API 参考和运维指南
 ├── systemd/                                     CM5 的服务单元
 ├── tools/                                       构建与测试运行器、版本提升、CI 校验、README 与图片的生成和检查
-├── images/                                      横幅图与 README 的图片
+├── images/                                      README 横幅和截图
 ├── .github/                                     CI 工作流和 Issue 模板
 ├── pyproject.toml                               包元数据与依赖
 ├── hydra-umc.project.json                       清单：版本、成熟度、系列

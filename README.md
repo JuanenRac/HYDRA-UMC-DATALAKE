@@ -106,6 +106,16 @@ flowchart LR
 * **Why retry identity is `(source, kind, field, timestamp)`.** The normalized telemetry contract has no sequence/event identifier, so a repeated exact point is treated as an uncertain network retry and is coalesced with deterministic last-write-wins behavior. This stops duplicate rows from distorting counts and aggregates without silently running a destructive cleanup across historical data. When the producer sends a `sequence` (the telemetry collector does), it is part of the identity, `(source, kind, field, timestamp, sequence)`: two different readings of the same millisecond are two points, and only a retry of the same sequence replaces itself.
 * **Why `/stats/range` is a new endpoint instead of extending `/stats`.** `/stats`'s existing `{"sampleCount": <int>}` shape is already real and tested - adding fields to it would be a real, breaking change for no reason when a second, additive endpoint costs nothing.
 
+## 🖼️ Screenshots
+
+Captured on a test bench with made-up sample data and no real installation behind them.
+
+<p align="center">
+  <img src="images/screenshots/api.png" alt="Local HTTP API" width="100%">
+</p>
+
+<p align="center"><em>Samples are stored, read back and grouped by minute through the local HTTP API.</em></p>
+
 ## ✨ Features
 
 * 🗄️ **SQLite-backed Storage:** Real, ACID, on-disk time-series storage using Python's stdlib `sqlite3`. *(implemented)*
@@ -266,7 +276,7 @@ HYDRA-UMC-DATALAKE/
 ├── docs/                                        the API reference and the operations guide
 ├── systemd/                                     service unit for the CM5
 ├── tools/                                       build and test runner, version bump, CI validator, README and picture generators and checks
-├── images/                                      banner and the pictures of the README
+├── images/                                      README banner and screenshots
 ├── .github/                                     CI workflow and issue templates
 ├── pyproject.toml                               package metadata and dependencies
 ├── hydra-umc.project.json                       manifest: version, maturity, family

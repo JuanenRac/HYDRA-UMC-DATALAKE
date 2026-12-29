@@ -106,6 +106,16 @@ flowchart LR
 * **Warum die Wiederholungsidentität `(source, kind, field, timestamp)` lautet.** Der normalisierte Telemetrievertrag besitzt keine Sequenz-/Ereignis-ID; ein exakt wiederholter Punkt wird deshalb als unsichere Netzwerkwiederholung behandelt und mit deterministischem Last-Write-Wins-Verhalten zusammengeführt. Das verhindert verzerrende Duplikate in Zählungen und Aggregaten, ohne historische Daten global destruktiv zu bereinigen. Sendet der Produzent eine `sequence` (der Telemetrie-Collector tut das), gehört sie zur Identität, `(source, kind, field, timestamp, sequence)`: Zwei verschiedene Messwerte derselben Millisekunde sind zwei Punkte, und nur eine Wiederholung derselben Sequenz ersetzt sich selbst.
 * **Warum `/stats/range` ein neuer Endpunkt ist statt `/stats` zu erweitern.** Die bestehende Form von `/stats`, `{"sampleCount": <int>}`, ist bereits echt und getestet - Felder hinzuzufügen wäre ein echter, breaking Change ohne Grund, wenn ein zweiter, additiver Endpunkt nichts kostet.
 
+## 🖼️ Screenshots
+
+Aufgenommen auf einem Prüfstand mit erfundenen Beispieldaten und ohne eine echte Anlage dahinter.
+
+<p align="center">
+  <img src="images/screenshots/api.png" alt="Lokale HTTP-API" width="100%">
+</p>
+
+<p align="center"><em>Messwerte werden über die lokale HTTP-API gespeichert, gelesen und pro Minute zusammengefasst.</em></p>
+
 ## ✨ Funktionen
 
 * 🗄️ **SQLite-gestützter Speicher:** Echter, ACID-konformer Zeitreihenspeicher auf Datenträger mit Pythons stdlib-`sqlite3`. *(implementiert)*
@@ -267,7 +277,7 @@ HYDRA-UMC-DATALAKE/
 ├── docs/                                        die API-Referenz und der Betriebsleitfaden
 ├── systemd/                                     Dienst-Unit für den CM5
 ├── tools/                                       Build- und Testläufer, Versionserhöhung, CI-Prüfer, README- und Bildgeneratoren samt Prüfungen
-├── images/                                      Banner und die Bilder der README
+├── images/                                      README-Banner und Screenshots
 ├── .github/                                     CI-Workflow und Issue-Vorlagen
 ├── pyproject.toml                               Paketmetadaten und Abhängigkeiten
 ├── hydra-umc.project.json                       Manifest: Version, Reifegrad, Familie
