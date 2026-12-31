@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.3.1] - Tests of the failure edges and a higher coverage floor
+
 ### Added
 
 - A screenshot in the README, in the eight languages, from a real run with made-up sample data.
