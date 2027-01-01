@@ -91,14 +91,14 @@
         {
           "name": "tests/",
           "desc": {
-            "en": "192 tests, including migrations and limits",
-            "es": "192 pruebas, con migraciones y límites",
-            "de": "192 Tests, mit Migrationen und Grenzen",
-            "fr": "192 tests, avec migrations et limites",
-            "it": "192 test, con migrazioni e limiti",
-            "ja": "192 件（マイグレーションと制限を含む）",
-            "zh": "192 项测试（含迁移与限制）",
-            "pt": "192 testes, com migrações e limites"
+            "en": "513 tests, including migrations and limits",
+            "es": "513 pruebas, con migraciones y límites",
+            "de": "513 Tests, mit Migrationen und Grenzen",
+            "fr": "513 tests, avec migrations et limites",
+            "it": "513 test, con migrazioni e limiti",
+            "ja": "513 件（マイグレーションと制限を含む）",
+            "zh": "513 项测试（含迁移与限制）",
+            "pt": "513 testes, com migrações e limites"
           }
         },
         {

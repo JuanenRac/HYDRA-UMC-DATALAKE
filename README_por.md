@@ -272,7 +272,7 @@ HYDRA-UMC-DATALAKE/
 │   ├── windows.py                               estatísticas por janela: percentis e as estatísticas que se podem pedir
 │   ├── api.py                                   a interface JSON/HTTP, funções, limites
 │   └── main.py                                  ponto de entrada e comando `backup`
-├── tests/                                       192 testes, com migrações e limites
+├── tests/                                       513 testes, com migrações e limites
 ├── docs/                                        a referência da API e o guia de operação
 ├── systemd/                                     unidade de serviço para o CM5
 ├── tools/                                       executor de compilação e testes, subida de versão, validador de CI, geradores e verificações de README e imagens

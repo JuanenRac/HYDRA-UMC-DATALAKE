@@ -4,6 +4,7 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- Repository structure: the number of automated tests shown in the tree and in the picture is the current one (513).
 ## [0.3.1] - Tests of the failure edges and a higher coverage floor
 
 ### Added

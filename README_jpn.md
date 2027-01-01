@@ -279,7 +279,7 @@ HYDRA-UMC-DATALAKE/
 │   ├── windows.py                               ウィンドウ統計：パーセンタイルと要求できる統計
 │   ├── api.py                                   JSON/HTTP の窓口、ロール、制限
 │   └── main.py                                  エントリーポイントと `backup` コマンド
-├── tests/                                       192 件（マイグレーションと制限を含む）
+├── tests/                                       513 件（マイグレーションと制限を含む）
 ├── docs/                                        API リファレンスと運用ガイド
 ├── systemd/                                     CM5 用のサービスユニット
 ├── tools/                                       ビルド・テスト実行、バージョン引き上げ、CI 検証、README と図の生成・検査

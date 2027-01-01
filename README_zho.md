@@ -275,7 +275,7 @@ HYDRA-UMC-DATALAKE/
 │   ├── windows.py                               窗口统计：百分位数及可请求的统计量
 │   ├── api.py                                   JSON/HTTP 接口、角色、限制
 │   └── main.py                                  入口和 `backup` 命令
-├── tests/                                       192 项测试（含迁移与限制）
+├── tests/                                       513 项测试（含迁移与限制）
 ├── docs/                                        API 参考和运维指南
 ├── systemd/                                     CM5 的服务单元
 ├── tools/                                       构建与测试运行器、版本提升、CI 校验、README 与图片的生成和检查
