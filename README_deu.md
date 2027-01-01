@@ -18,7 +18,7 @@ GPL-3.0-or-later - see LICENSE
   <img src="https://img.shields.io/badge/License-GPL%203.0--or--later-blue.svg" alt="GPL 3.0 or later">
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB.svg" alt="Python">
   <img src="https://img.shields.io/badge/Storage-SQLite3-003B57.svg" alt="Storage">
-  <img src="https://img.shields.io/badge/Tests-513%20passing-2ea44f.svg" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-529%20passing-2ea44f.svg" alt="Tests">
   <img src="https://img.shields.io/badge/Version-0.3.1-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-functional-0F6CBD.svg" alt="Maturity">
 </p>
@@ -35,7 +35,7 @@ GPL-3.0-or-later - see LICENSE
 |---|---|
 | Version | `0.3.1` |
 | Reifegrad | Funktionsfähig |
-| Tests | 513 (`python -m pytest -q tests`) |
+| Tests | 529 (`python -m pytest -q tests`) |
 | Technik | Python / sqlite3 / http.server (ThreadingHTTPServer) / pytest |
 | Ziel | Der Raspberry Pi CM5 einer HYDRA-UMC-Zelle |
 | Auf echter Hardware | Nicht zutreffend: nichts hiervon läuft auf Hardware |
@@ -51,7 +51,7 @@ Jede Zeile ist ein Teil dieses Repositorys, und die Ampel sagt, wie weit er heut
 | Bereich | Stand | Was das hier bedeutet |
 |---|---|---|
 | Software | 🟡 | Funktioniert für seinen Hauptzweck; die Ehrlichkeitsprüfung in diesem README nennt, was noch fehlt |
-| Tests | 🟢 | 513 automatische Tests, bei jeder Änderung ausgeführt |
+| Tests | 🟢 | 529 automatische Tests, bei jeder Änderung ausgeführt |
 | Echte Hardware | ⚪ | Nicht zutreffend: nichts hiervon läuft auf Hardware |
 | Schnittstelle und Protokolle | 🟡 | Die angebotenen Routen oder Nachrichten sind dokumentiert und mit einem Client getestet; noch nicht jeder Client hat sie benutzt |
 | Integration | 🟡 | Es läuft zusammen mit den anderen Diensten auf dem CM5-Prüfstand, und seine Nachrichten folgen den gemeinsamen Verträgen des SDK |
@@ -125,6 +125,7 @@ Aufgenommen auf einem Prüfstand mit erfundenen Beispieldaten und ohne eine echt
 * 🧬 **Reversible Schema-Migrationen:** Echte, getestete `migrate_up()`/`migrate_down()`, nachverfolgt über SQLites eigenes `PRAGMA user_version` - eine veröffentlichte Migration nie bearbeiten, stattdessen eine neue hinzufügen. *(implementiert)*
 * 🕐 **Explizite UTC-Zeitstempel:** `GET /stats/range` meldet die echten ältesten/neuesten Daten sowohl als rohe ms als auch als explizite UTC-ISO-8601-Strings. *(implementiert)*
 * 🗑️ **Validierte Aufbewahrung:** Pro Serie opt-in wählbare Aufbewahrungsfenster (`GET`/`POST /retention`, `POST /retention/apply`) - ein nicht-positives Fenster wird rundweg abgelehnt. *(implementiert)*
+* 🛟 **Sicher bei falscher Uhr und wiederherstellbar:** Das Alter wird nie weiter als einen Tag nach den neuesten Daten gemessen, eine nachgehende Uhr bittet den Sender um Wiederholung, Lesezugriffe bremsen die Aufnahme nicht, und `backup` / `restore` prüfen die Kopie. *(umgesetzt)*
 * 🔐 **Zugriffskontrolle und begrenzte Lesezugriffe:** optionale Bearer-Tokens je Rolle (`ingest`, `admin` für die Retention-Routen, die Historie löschen, `read`); ein Bind außerhalb von Loopback wird ohne die ersten beiden abgelehnt. Eine Abfrage ist begrenzt (`limit` höchstens 200000, ein Aggregat höchstens 100000 Buckets), ein Zeitstempel in Sekunden oder aus der Zukunft wird abgewiesen, und die Historie einer Serie ohne eigene Retention-Richtlinie kann durch eine Standardrichtlinie begrenzt werden. *(implementiert)*
 * 📚 **Seiten, Stapel, Katalog und Sicherung:** ein langer Verlauf wird seitenweise gelesen (`cursor`, angekündigt im Header `X-Next-Cursor`), ein Fenster `[start, before)` zählt seinen Randpunkt nicht doppelt, `POST /ingest/batch` speichert viele Messwerte in einer Transaktion, `GET /series` listet das Gespeicherte auf und `hydra-umc-datalake backup` schreibt eine konsistente Kopie und behält die neuesten. *(implementiert)*
 * 🧱 **Stufenplan, Produktionsereignisse und tägliches Parquet (alles optional, standardmäßig aus):** `--downsample-plan` fasst die Verdichtungen jeder Art in einer Datei zusammen (Rohzeit, eine breite und eine schmale Breite wie 1 Stunde und 1 Minute und wie lange jede lebt), und `--downsample-auto-interval-seconds` wendet sie per Zeitgeber als Probelauf an, bis `--downsample-delete` gesetzt ist; `POST /production-events` speichert die beendeten Zyklen des Job-Dispatchers als `production_event`-Messwerte für die Produktionsberichte; `--enable-parquet-export` schreibt je abgeschlossenem UTC-Tag eine Parquet-Datei (nur Daten, nie überschrieben, nichts gelöscht) mit dem optionalen `pyarrow`. *(implementiert, nicht auf dem CM5 ausgeführt)*
@@ -187,7 +188,7 @@ Die Datenbank mit dem Befehl `backup` kopieren, zum Beispiel `hydra-umc-datalake
 
 ## 🧪 Tests
 
-513 automatische Tests laufen mit `python -m pytest -q tests`; `python tools/build_test.py` kompiliert nur jedes Modul. Sie nutzen eine echte SQLite-Datei und einen echten lokalen HTTP-Server, keine Hardware und kein äußeres Netz.
+529 automatische Tests laufen mit `python -m pytest -q tests`; `python tools/build_test.py` kompiliert nur jedes Modul. Sie nutzen eine echte SQLite-Datei und einen echten lokalen HTTP-Server, keine Hardware und kein äußeres Netz.
 
 | Testdatei | Tests | Was sie abdeckt |
 |---|---|---|
@@ -273,9 +274,9 @@ HYDRA-UMC-DATALAKE/
 │   ├── windows.py                               Fensterstatistik: Perzentile und die abfragbaren Statistiken
 │   ├── api.py                                   die JSON/HTTP-Schnittstelle, Rollen, Grenzen
 │   └── main.py                                  Einstiegspunkt und Befehl `backup`
-├── tests/                                       513 Tests, mit Migrationen und Grenzen
+├── tests/                                       529 Tests, mit Migrationen und Grenzen
 ├── docs/                                        die API-Referenz und der Betriebsleitfaden
-├── systemd/                                     Dienst-Unit für den CM5
+├── systemd/                                     Units und Timer
 ├── tools/                                       Build- und Testläufer, Versionserhöhung, CI-Prüfer, README- und Bildgeneratoren samt Prüfungen
 ├── images/                                      README-Banner und Screenshots
 ├── .github/                                     CI-Workflow und Issue-Vorlagen

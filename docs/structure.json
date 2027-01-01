@@ -91,14 +91,14 @@
         {
           "name": "tests/",
           "desc": {
-            "en": "513 tests, including migrations and limits",
-            "es": "513 pruebas, con migraciones y límites",
-            "de": "513 Tests, mit Migrationen und Grenzen",
-            "fr": "513 tests, avec migrations et limites",
-            "it": "513 test, con migrazioni e limiti",
-            "ja": "513 件（マイグレーションと制限を含む）",
-            "zh": "513 项测试（含迁移与限制）",
-            "pt": "513 testes, com migrações e limites"
+            "en": "529 tests, including migrations and limits",
+            "es": "529 pruebas, con migraciones y límites",
+            "de": "529 Tests, mit Migrationen und Grenzen",
+            "fr": "529 tests, avec migrations et limites",
+            "it": "529 test, con migrazioni e limiti",
+            "ja": "529 件（マイグレーションと制限を含む）",
+            "zh": "529 项测试（含迁移与限制）",
+            "pt": "529 testes, com migrações e limites"
           }
         },
         {
@@ -117,14 +117,14 @@
         {
           "name": "systemd/",
           "desc": {
-            "en": "service unit for the CM5",
-            "es": "unidad de servicio para la CM5",
-            "de": "Dienst-Unit für den CM5",
-            "fr": "unité de service pour la CM5",
-            "it": "unità di servizio per la CM5",
-            "ja": "CM5 用のサービスユニット",
-            "zh": "CM5 的服务单元",
-            "pt": "unidade de serviço para o CM5"
+            "en": "units and timers",
+            "es": "unidades y temporizadores",
+            "de": "Units und Timer",
+            "fr": "unités et minuteries",
+            "it": "unità e timer",
+            "ja": "ユニットとタイマー",
+            "zh": "服务单元和定时器",
+            "pt": "unidades e temporizadores"
           }
         },
         {

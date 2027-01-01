@@ -24,6 +24,8 @@ from collections.abc import Mapping
 import ipaddress
 import logging
 import os
+import shutil
+import sqlite3
 import sys
 from datetime import date, datetime, timedelta, timezone
 
@@ -147,6 +149,7 @@ def backup_main(argv: list[str]) -> int:
     parser.add_argument("--db", default="datalake.sqlite3", help="path to the sqlite3 database file")
     parser.add_argument("--dest", required=True, help="directory the copy is written to")
     parser.add_argument("--keep", type=int, default=7, help="how many copies to keep in --dest (0 keeps all)")
+    parser.add_argument("--plan", default="", help="the tier plan file, copied beside the database copy when it exists")
     args = parser.parse_args(argv)
     if args.keep < 0:
         print("[datalake] --keep must not be negative", file=sys.stderr)
@@ -157,9 +160,58 @@ def backup_main(argv: list[str]) -> int:
     store = TimeSeriesStore(args.db)
     try:
         target = store.backup(args.dest, keep=args.keep)
+    except (OSError, sqlite3.Error) as e:
+        print(f"[datalake] the backup failed: {e}", file=sys.stderr)
+        return 1
     finally:
         store.close()
+    if args.plan and os.path.exists(args.plan):
+        shutil.copyfile(args.plan, os.path.join(args.dest, "downsample-plan.json"))
     print(f"[datalake] backup written to {target}")
+    return 0
+
+
+def restore_main(argv: list[str]) -> int:
+    """``hydra-umc-datalake restore``: puts a backup copy in place of the database. The service must be stopped."""
+    parser = argparse.ArgumentParser(prog="hydra-umc-datalake restore")
+    parser.add_argument("--db", default="datalake.sqlite3", help="path to the sqlite3 database file to replace")
+    parser.add_argument("--from", dest="source", required=True, help="the backup copy to restore")
+    args = parser.parse_args(argv)
+    if not os.path.exists(args.source):
+        print(f"[datalake] {args.source} does not exist", file=sys.stderr)
+        return 2
+    try:
+        check = sqlite3.connect(args.source)
+        try:
+            good = check.execute("PRAGMA integrity_check").fetchone()[0] == "ok" and check.execute(
+                "SELECT COUNT(*) FROM sqlite_master WHERE name = 'samples'").fetchone()[0] == 1
+        finally:
+            check.close()
+    except sqlite3.Error:
+        good = False
+    if not good:
+        print(f"[datalake] {args.source} is not a sound datalake database; nothing was changed", file=sys.stderr)
+        return 1
+    if os.path.exists(args.db):
+        probe = sqlite3.connect(args.db, timeout=0.5)
+        try:
+            probe.execute("PRAGMA locking_mode = EXCLUSIVE")
+            probe.execute("BEGIN EXCLUSIVE")
+            probe.rollback()
+        except sqlite3.OperationalError:
+            print("[datalake] the database is in use: stop the service first; nothing was changed", file=sys.stderr)
+            return 1
+        except sqlite3.DatabaseError:
+            pass  # damaged: that is what the restore is for
+        finally:
+            probe.close()
+        os.replace(args.db, args.db + ".before-restore")
+    for suffix in ("-wal", "-shm"):
+        if os.path.exists(args.db + suffix):
+            os.replace(args.db + suffix, args.db + ".before-restore" + suffix)
+    shutil.copyfile(args.source, args.db + ".restoring")
+    os.replace(args.db + ".restoring", args.db)
+    print(f"[datalake] restored {args.source} into {args.db} (the former database is {args.db}.before-restore)")
     return 0
 
 
@@ -195,6 +247,8 @@ def main(argv: list[str] | None = None) -> int:
     args_in = sys.argv[1:] if argv is None else argv
     if args_in and args_in[0] == "backup":
         return backup_main(args_in[1:])
+    if args_in and args_in[0] == "restore":
+        return restore_main(args_in[1:])
     if args_in and args_in[0] == "export-parquet":
         return export_main(args_in[1:])
     parser = argparse.ArgumentParser(prog="hydra-umc-datalake")
@@ -443,8 +497,11 @@ def main(argv: list[str] | None = None) -> int:
             max_fine_per_coarse=max_fine_per_coarse,
             auto_interval_seconds=args.downsample_auto_interval_seconds,
         )
-    if args.default_retention_days > 0:
-        store.set_retention_policy(kind="*", field="*", retention_ms=int(args.default_retention_days * 86_400_000))
+    note = store.default_retention_from_option(int(args.default_retention_days * 86_400_000))
+    if note:
+        print(f"[datalake] {note}")
+    if not store.list_retention_policies() and not args.enable_downsampling:
+        print("[datalake] note: no retention is configured, the database grows until the disk is nearly full (see GET /metrics)")
     server = DatalakeServer(
         (args.addr, args.port),
         store,

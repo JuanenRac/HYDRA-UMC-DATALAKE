@@ -166,7 +166,10 @@ def apply_plan(
 ) -> dict[str, object]:
     """Writes the policies of the plan, runs the downsampling (a dry run unless ``dry_run`` is False) and expires the narrow
     level where the plan asks for it. Returns the downsampling report plus ``expiredFineRollups``."""
-    for tier in expand(store, tiers):
+    wanted = expand(store, tiers)
+    for kind, field in store.replace_plan_policies({(tier.kind, tier.field) for tier in wanted}):
+        logger.warning("downsample: the plan no longer has a tier for %s/%s; its policy was removed", kind, field)
+    for tier in wanted:
         fine = tier.fine_bucket_ms if fine_rollups else None
         store.set_downsample_policy(
             kind=tier.kind,
@@ -177,7 +180,7 @@ def apply_plan(
             fine_bucket_ms=fine,
             max_fine_per_coarse=max_fine_per_coarse,
         )
-    at = clock()
+    at = store.reference_now(clock())
     report = store.apply_downsample(at_ms=at, dry_run=dry_run, max_buckets=max_buckets, fine_rollups=fine_rollups)
     expired = 0
     if fine_rollups:

@@ -18,7 +18,7 @@ GPL-3.0-or-later - see LICENSE
   <img src="https://img.shields.io/badge/License-GPL%203.0--or--later-blue.svg" alt="GPL 3.0 or later">
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB.svg" alt="Python">
   <img src="https://img.shields.io/badge/Storage-SQLite3-003B57.svg" alt="Storage">
-  <img src="https://img.shields.io/badge/Tests-513%20passing-2ea44f.svg" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-529%20passing-2ea44f.svg" alt="Tests">
   <img src="https://img.shields.io/badge/Version-0.3.1-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-functional-0F6CBD.svg" alt="Maturity">
 </p>
@@ -35,7 +35,7 @@ GPL-3.0-or-later - see LICENSE
 |---|---|
 | バージョン | `0.3.1` |
 | 成熟度 | 機能する |
-| テスト | 513 (`python -m pytest -q tests`) |
+| テスト | 529 (`python -m pytest -q tests`) |
 | 技術 | Python / sqlite3 / http.server (ThreadingHTTPServer) / pytest |
 | 対象 | HYDRA-UMC セルの Raspberry Pi CM5 |
 | 実機での確認 | 対象外：ここにあるものはハードウェア上では動きません |
@@ -51,7 +51,7 @@ GPL-3.0-or-later - see LICENSE
 | 領域 | 状態 | ここでの意味 |
 |---|---|---|
 | ソフトウェア | 🟡 | 主な目的では動作します。足りない点はこの README の正直さの確認に書かれています |
-| テスト | 🟢 | 自動テスト 513 件。変更のたびに実行されます |
+| テスト | 🟢 | 自動テスト 529 件。変更のたびに実行されます |
 | 実機 | ⚪ | 対象外：ここにあるものはハードウェア上では動きません |
 | インターフェースとプロトコル | 🟡 | 提供するルートやメッセージは文書化され、クライアントで試験済みです。すべてのクライアントがまだ使ったわけではありません |
 | 連携 | 🟡 | CM5 のテストベンチで他のサービスと一緒に動作し、メッセージは SDK の共通契約に従います |
@@ -129,6 +129,7 @@ flowchart LR
 * 🧬 **可逆的なスキーママイグレーション：** SQLite 自身の `PRAGMA user_version` で追跡される、本物のテスト済み `migrate_up()`/`migrate_down()`——リリース済みのマイグレーションは決して編集せず、新しいものを追加します。*(実装済み)*
 * 🕐 **明示的な UTC タイムスタンプ：** `GET /stats/range` は、実際の最古/最新データを生のミリ秒値と明示的な UTC ISO 8601 文字列の両方で報告します。*(実装済み)*
 * 🗑️ **検証済みの保持ポリシー：** シリーズごとにオプトインできる保持期間（`GET`/`POST /retention`、`POST /retention/apply`）——非正の期間は即座に拒否されます。*(実装済み)*
+* 🛟 **時計の狂いに強く、復元できる:** データの古さは最新データの 1 日後より先を基準にしません。時計が遅れている場合は送信側に再送を求め、読み取りは取り込みを止めず、`backup` / `restore` はコピーを検査します。*(実装済み)*
 * 🔐 **アクセス制御と制限付きの読み取り：** ロールごとの任意のベアラートークン（`ingest`、履歴を削除する保持ルート用の `admin`、`read`）。ループバック以外へのバインドは、最初の 2 つがないと拒否されます。クエリには上限があり（`limit` は最大 200000、集計は最大 100000 バケット）、秒単位または未来のタイムスタンプは拒否され、独自の保持ポリシーを持たない系列の履歴は既定ポリシーで管理できます。*(実装済み)*
 * 📚 **ページ送り・一括投入・カタログ・バックアップ:** 長い履歴はページ単位で読み込めます(`cursor`、`X-Next-Cursor` ヘッダーで通知)。`[start, before)` の区間は境界の点を二重に数えません。`POST /ingest/batch` は多数のサンプルを 1 回のトランザクションで保存し、`GET /series` は保存されている内容を一覧し、`hydra-umc-datalake backup` は整合したコピーを書き出して新しいものだけを残します。 *(実装済み)*
 * 🧱 **階層プラン、生産イベント、日次 Parquet(すべて任意、既定ではオフ):** `--downsample-plan` は各種類のロールアップ(生データの保持期間、1 時間と 1 分のような広い幅と狭い幅、それぞれの保持期間)を 1 つのファイルにまとめ、`--downsample-auto-interval-seconds` がタイマーで適用します。`--downsample-delete` を指定するまでは試行のみです。`POST /production-events` はジョブディスパッチャの完了サイクルを生産レポート用の `production_event` サンプルとして保存します。`--enable-parquet-export` は任意の `pyarrow` を使い、閉じた UTC 日ごとに Parquet ファイルを 1 つ書き出します(データのみ、上書きも削除もしません)。 *(実装済み、CM5 では未実行)*
@@ -191,7 +192,7 @@ curl http://127.0.0.1:8095/stats
 
 ## 🧪 テスト
 
-`python -m pytest -q tests` で自動テスト 513 件を実行します。`python tools/build_test.py` は各モジュールのコンパイルだけを行います。実際の SQLite ファイルとローカルの HTTP サーバーを使い、ハードウェアも外部ネットワークも不要です。
+`python -m pytest -q tests` で自動テスト 529 件を実行します。`python tools/build_test.py` は各モジュールのコンパイルだけを行います。実際の SQLite ファイルとローカルの HTTP サーバーを使い、ハードウェアも外部ネットワークも不要です。
 
 | テストファイル | テスト数 | 対象 |
 |---|---|---|
@@ -279,9 +280,9 @@ HYDRA-UMC-DATALAKE/
 │   ├── windows.py                               ウィンドウ統計：パーセンタイルと要求できる統計
 │   ├── api.py                                   JSON/HTTP の窓口、ロール、制限
 │   └── main.py                                  エントリーポイントと `backup` コマンド
-├── tests/                                       513 件（マイグレーションと制限を含む）
+├── tests/                                       529 件（マイグレーションと制限を含む）
 ├── docs/                                        API リファレンスと運用ガイド
-├── systemd/                                     CM5 用のサービスユニット
+├── systemd/                                     ユニットとタイマー
 ├── tools/                                       ビルド・テスト実行、バージョン引き上げ、CI 検証、README と図の生成・検査
 ├── images/                                      README のバナーとスクリーンショット
 ├── .github/                                     CI ワークフローと Issue テンプレート

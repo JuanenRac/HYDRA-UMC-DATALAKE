@@ -285,6 +285,11 @@ def _serve(**options: Any) -> tuple[DatalakeServer, TimeSeriesStore, str, thread
     return server, store, f"http://127.0.0.1:{server.server_address[1]}", thread
 
 
+def _still_fed(store: TimeSeriesStore, now: int) -> None:
+    """Something else is still arriving, so age is measured from the clock."""
+    store.insert(Sample(source_id="z", kind="heartbeat", timestamp=now, fields={"n": 1.0}))
+
+
 def _stop(server: DatalakeServer, store: TimeSeriesStore, thread: threading.Thread) -> None:
     server.shutdown()
     server.server_close()
@@ -357,11 +362,12 @@ def test_downsample_over_http_is_a_dry_run_unless_the_request_says_otherwise() -
         assert _call(f"{url}/downsample", token=admin)[1] == [
             {"kind": "temp", "field": "j1", "rawMs": DAY, "bucketMs": DAY, "rollupRetentionMs": None}
         ]
+        _still_fed(store, T0 + 30 * DAY)
         before = store.sample_count()
         status, report = _call(f"{url}/downsample/apply", "POST", token=admin)
         assert status == 200 and report["dryRun"] is True and report["buckets"] == 8 and store.sample_count() == before
         status, report = _call(f"{url}/downsample/apply", "POST", {"dryRun": False}, admin)
-        assert report["dryRun"] is False and store.sample_count() == 0
+        assert report["dryRun"] is False and store.sample_count() == 1  # the recent one
         status, rolled = _call(f"{url}/rollups?kind=temp&field=j1&sourceId=a", token=admin)
         assert status == 200 and [r["count"] for r in rolled] == [2, 2, 2, 2]
         assert _call(f"{url}/downsample/apply", "POST", {"dryRun": "no"}, admin)[0] == 400
@@ -374,9 +380,10 @@ def test_downsample_over_http_is_a_dry_run_unless_the_request_says_otherwise() -
 def test_the_delete_switch_changes_the_default_of_the_request() -> None:
     server, store, url, thread = _serve(enable_downsampling=True, downsample_dry_run_default=False, clock=Clock(T0 + 30 * DAY))
     try:
+        _still_fed(store, T0 + 30 * DAY)
         _call(f"{url}/downsample", "POST", {"kind": "temp", "field": "j1", "rawMs": DAY, "bucketMs": DAY})
         assert _call(f"{url}/downsample/apply", "POST")[1]["dryRun"] is False
-        assert store.sample_count() == 0
+        assert store.sample_count() == 1  # the recent one
     finally:
         _stop(server, store, thread)
 

@@ -79,6 +79,12 @@ Without a `sequence`, two readings of the same point in the same millisecond sha
 
 ---
 
+**Two clocks.** A sample ahead of the clock of this machine by more than the allowed skew is a `400`. When the store already holds samples that are "from the future" for its own clock, the clock of this machine went back: the answer is then `503 {"reason": "clock"}` with `Retry-After`, so the sender keeps the data and sends it again once the time is set.
+
+**Which routes a web page can reach.** A token protects only the routes of its role. A route whose token is not set is answered only under the names of this machine (a foreign `Host` or `Origin` is a `421`).
+
+`GET /metrics` also gives `hydra_umc_datalake_free_disk_bytes`, `hydra_umc_datalake_db_bytes` and `hydra_umc_datalake_rejected_total{reason="clock"|"disk"|"invalid"}`, and the `disk` health check fails while there is still room, at four times the floor below which writing stops.
+
 ## `GET /query`
 
 Returns raw stored points matching filters.
@@ -269,11 +275,17 @@ Sets (or replaces) the retention window for one `(kind, field)` series. `kind` a
 
 ---
 
+To **remove** a policy send `{"kind": "joint_temp", "field": "j1", "remove": true}` (the answer is `{"ok": true, "removed": true}`); no stored row is touched. A default policy written by `--default-retention-days` is removed by itself when the service starts without the option; one set over this route stays until it is removed here.
+
 ## `POST /retention/apply`
 
 Deletes every real stored sample older than its `(kind, field)`'s configured retention window, evaluated against the real current time. A series with no policy of its own is only touched if a default policy (`*`/`*`) was configured - retention is opt-in, never a global default that could surprise an operator who never asked for it. When rows were deleted the space is given back to the disk (incremental vacuum, on a database created by this version; the write-ahead log is checkpointed). Requires the `admin` token when one is set; the systemd timer sends `HYDRA_UMC_DATALAKE_ADMIN_TOKEN` from `/etc/hydra-umc/datalake.env`.
 
 **Response** - `200 {"deleted": <int>}` - the real number of rows removed.
+
+"Now" is the clock of this machine, but never more than one day past the newest stored sample or rollup: a clock that jumps ahead (a board without a clock battery) cannot empty the history. The same limit applies to a downsampling run. The consequence is that nothing new expires while nothing arrives.
+
+Rows are removed in short transactions, so the ingest keeps being answered during a long purge.
 
 **Dry run** - `POST /retention/apply?dryRun=1` deletes nothing and answers `200 {"dryRun": true, "wouldDelete": <int>, "policies": [{"kind": "...", "field": "...", "count": <int>}]}`: how many rows each policy would remove now (the default policy is listed as `*`/`*` and counts only the series without a policy of their own). A policy written wrong, for example a retention of one millisecond, shows here before the history is lost.
 
@@ -500,7 +512,17 @@ The database on disk runs in WAL mode with `synchronous=NORMAL`: a long read no 
 hydra-umc-datalake backup --db datalake.sqlite3 --dest /var/backups/hydra-umc-datalake --keep 7
 ```
 
-Writes `datalake-<UTC time>.sqlite3` into `--dest` with SQLite's online backup, so the copy is consistent even while the service is writing, and keeps the `--keep` newest copies (`0` keeps all). It does not need the HTTP service to run and does not need a token.
+Writes `datalake-<UTC time>.sqlite3` into `--dest` with SQLite's online backup, so the copy is consistent even while the service is writing, and keeps the `--keep` newest copies (`0` keeps all). It does not need the HTTP service to run and does not need a token. The copy is checked (`PRAGMA integrity_check`) before it gets its name; a copy that fails is deleted and the command exits `1`. `--plan FILE` copies the tier plan beside it.
+
+To put a copy back, **stop the service** and run:
+
+```bash
+hydra-umc-datalake restore --db datalake.sqlite3 --from /var/backups/hydra-umc-datalake/datalake-<UTC time>.sqlite3
+```
+
+The former database is kept as `datalake.sqlite3.before-restore`. The command refuses a damaged copy and a database that is in use.
+
+`systemd/hydra-umc-datalake-backup.service` and `.timer` make one copy a day in `/opt/hydra-umc/datalake/data/backups`; no installer enables them (`systemctl enable --now hydra-umc-datalake-backup.timer`). A copy on the same disk does not survive the disk: take it off the machine too.
 
 ## Daily Parquet export (command line and timer)
 

@@ -68,26 +68,77 @@ def export_day(store: TimeSeriesStore, day: date, dest: str | Path, *, overwrite
     file is written) or the file already exists and ``overwrite`` is False. Raises ParquetUnavailable without pyarrow."""
     pa, pq = _pyarrow()
     target = Path(dest) / file_name(day)
-    if target.exists() and not overwrite:
-        return None
     start_ms, end_ms = day_bounds_ms(day)
+    if target.exists() and not overwrite:
+        return _add_late_rows(store, target, start_ms, end_ms, page_rows)
+    newest_row = store.max_row_id()
     first = store.export_page(start_ms=start_ms, end_ms=end_ms, limit=page_rows)
     if not first:
         return None
     Path(dest).mkdir(parents=True, exist_ok=True)
     temporary = target.with_name(target.name + f".{os.getpid()}.part")
-    schema = pa.schema(
-        [("source_id", pa.string()), ("kind", pa.string()), ("field", pa.string()),
-         ("timestamp_ms", pa.int64()), ("value", pa.float64()), ("sequence", pa.int64())]
-    )
+    schema = _schema(pa, newest_row)
     writer = pq.ParquetWriter(str(temporary), schema, compression="zstd")
     try:
         page = first
         while page:
-            columns = list(zip(*[(r[2], r[3], r[4], r[0], r[5], r[6]) for r in page], strict=True))
-            writer.write_table(pa.Table.from_arrays([pa.array(list(c), type=schema.field(i).type) for i, c in enumerate(columns)], schema=schema))
+            writer.write_table(_table(pa, schema, page))
             last = page[-1]
             page = store.export_page(start_ms=start_ms, end_ms=end_ms, after=(last[0], last[1]), limit=page_rows) if len(page) == page_rows else []
+    except BaseException:
+        writer.close()
+        temporary.unlink(missing_ok=True)
+        raise
+    writer.close()
+    os.replace(temporary, target)
+    return target
+
+
+_LAST_ROW = b"hydra_last_row"
+
+
+def _schema(pa: Any, newest_row: int) -> Any:
+    fields = [("source_id", pa.string()), ("kind", pa.string()), ("field", pa.string()),
+              ("timestamp_ms", pa.int64()), ("value", pa.float64()), ("sequence", pa.int64())]
+    return pa.schema(fields, metadata={_LAST_ROW: str(newest_row).encode("ascii")})
+
+
+def _table(pa: Any, schema: Any, page: list[tuple[int, int, str, str, str, float, int]]) -> Any:
+    columns = list(zip(*[(r[2], r[3], r[4], r[0], r[5], r[6]) for r in page], strict=True))
+    return pa.Table.from_arrays([pa.array(list(c), type=schema.field(i).type) for i, c in enumerate(columns)], schema=schema)
+
+
+def _add_late_rows(store: TimeSeriesStore, target: Path, start_ms: int, end_ms: int, page_rows: int) -> Path | None:
+    """Rows of a day that arrived after its file was written are added to it; what the file holds is never lost, even when the
+    raw rows are already gone from the database. A file written by an older version carries no mark and is left as it is."""
+    pa, pq = _pyarrow()
+    mark = (pq.read_schema(str(target)).metadata or {}).get(_LAST_ROW)
+    if mark is None:
+        return None
+    newest_row = store.max_row_id()
+    late: list[tuple[int, int, str, str, str, float, int]] = []
+    page = store.export_page(start_ms=start_ms, end_ms=end_ms, limit=page_rows, newer_than_id=int(mark))
+    while page:
+        late += page
+        last = page[-1]
+        page = store.export_page(start_ms=start_ms, end_ms=end_ms, after=(last[0], last[1]), limit=page_rows, newer_than_id=int(mark)) if len(page) == page_rows else []
+    if not late:
+        return None
+    # a point sent again replaces the one in the file
+    again = {(r[2], r[3], r[4], r[0], r[6]) for r in late}
+    schema = _schema(pa, newest_row)
+    temporary = target.with_name(target.name + f".{os.getpid()}.part")
+    writer = pq.ParquetWriter(str(temporary), schema, compression="zstd")
+    try:
+        old = pq.ParquetFile(str(target))
+        try:
+            for batch in old.iter_batches():
+                kept = [row for row in batch.to_pylist() if (row["source_id"], row["kind"], row["field"], row["timestamp_ms"], row["sequence"]) not in again]
+                if kept:
+                    writer.write_table(pa.Table.from_pylist(kept, schema=schema))
+        finally:
+            old.close()
+        writer.write_table(_table(pa, schema, late))
     except BaseException:
         writer.close()
         temporary.unlink(missing_ok=True)

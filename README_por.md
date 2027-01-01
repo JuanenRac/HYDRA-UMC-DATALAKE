@@ -18,7 +18,7 @@ GPL-3.0-or-later - see LICENSE
   <img src="https://img.shields.io/badge/License-GPL%203.0--or--later-blue.svg" alt="GPL 3.0 or later">
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB.svg" alt="Python">
   <img src="https://img.shields.io/badge/Storage-SQLite3-003B57.svg" alt="Storage">
-  <img src="https://img.shields.io/badge/Tests-513%20passing-2ea44f.svg" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-529%20passing-2ea44f.svg" alt="Tests">
   <img src="https://img.shields.io/badge/Version-0.3.1-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-functional-0F6CBD.svg" alt="Maturity">
 </p>
@@ -35,7 +35,7 @@ GPL-3.0-or-later - see LICENSE
 |---|---|
 | Versão | `0.3.1` |
 | Maturidade | Funcional |
-| Testes | 513 (`python -m pytest -q tests`) |
+| Testes | 529 (`python -m pytest -q tests`) |
 | Tecnologia | Python / sqlite3 / http.server (ThreadingHTTPServer) / pytest |
 | Destino | O Raspberry Pi CM5 de uma célula HYDRA-UMC |
 | Em hardware real | Não aplicável: nada aqui corre em hardware |
@@ -51,7 +51,7 @@ Cada linha é uma parte deste repositório e a luz diz até onde chega hoje. É 
 | Área | Estado | O que significa aqui |
 |---|---|---|
 | Software | 🟡 | Funciona para o seu propósito principal; a verificação de honestidade deste README lista o que ainda falta |
-| Testes | 🟢 | 513 testes automáticos, executados a cada alteração |
+| Testes | 🟢 | 529 testes automáticos, executados a cada alteração |
 | Hardware real | ⚪ | Não aplicável: nada aqui corre em hardware |
 | Interface e protocolos | 🟡 | As rotas ou mensagens que oferece estão documentadas e testadas com um cliente; ainda nem todos os clientes as usaram |
 | Integração | 🟡 | Funciona em conjunto com os outros serviços na bancada de testes da CM5 e as suas mensagens seguem os contratos partilhados do SDK |
@@ -125,6 +125,7 @@ Capturadas numa bancada de testes com dados de exemplo inventados e sem qualquer
 * 🧬 **Migrações de esquema reversíveis:** `migrate_up()`/`migrate_down()` reais e testados, acompanhados pelo próprio `PRAGMA user_version` do SQLite - nunca edite uma migração já publicada, acrescente uma nova. *(implementado)*
 * 🕐 **Marcas temporais UTC explícitas:** o `GET /stats/range` reporta os dados reais mais antigos/mais recentes tanto em ms em bruto como em cadeias UTC ISO 8601 explícitas. *(implementado)*
 * 🗑️ **Retenção validada:** janelas de retenção por série e de adesão voluntária (`GET`/`POST /retention`, `POST /retention/apply`) - uma janela não positiva é rejeitada de imediato. *(implementado)*
+* 🛟 **Seguro com um relógio errado e recuperável:** a idade nunca é medida mais de um dia depois do dado mais recente, um relógio atrasado pede ao emissor que volte a tentar, as leituras não travam a ingestão e o `backup` / `restore` verificam a cópia. *(implementado)*
 * 🔐 **Controlo de acesso e leituras limitadas:** tokens bearer opcionais por papel (`ingest`, `admin` para as rotas de retenção que apagam histórico, `read`); um bind fora do loopback é recusado sem os dois primeiros. Uma consulta é limitada (`limit` no máximo 200000, um agregado no máximo 100000 baldes), um carimbo temporal em segundos ou do futuro é recusado, e o histórico de uma série sem política de retenção própria pode ser gerido por uma política por defeito. *(implementado)*
 * 📚 **Páginas, lotes, catálogo e cópia de segurança:** um histórico longo lê-se página a página (`cursor`, anunciado no cabeçalho `X-Next-Cursor`), uma janela `[start, before)` não conta duas vezes o seu ponto-limite, `POST /ingest/batch` guarda muitas amostras numa só transação, `GET /series` lista o que está guardado e `hydra-umc-datalake backup` escreve uma cópia coerente e mantém as mais recentes. *(implementado)*
 * 🧱 **Plano de níveis, eventos de produção e Parquet diário (tudo opcional, desativado por predefinição):** `--downsample-plan` reúne num ficheiro os resumos de cada tipo (tempo em bruto, uma largura larga e outra estreita como 1 hora e 1 minuto, e quanto vive cada uma) e `--downsample-auto-interval-seconds` aplica-o com um temporizador em ensaio até ser dado `--downsample-delete`; `POST /production-events` guarda os ciclos terminados do despachante de trabalhos como amostras `production_event` para os relatórios de produção; `--enable-parquet-export` escreve um ficheiro Parquet por dia UTC fechado (só dados, nunca substituído, nada apagado) com o `pyarrow` opcional. *(implementado, não executado no CM5)*
@@ -187,7 +188,7 @@ Copie a base de dados com o comando `backup`, por exemplo `hydra-umc-datalake ba
 
 ## 🧪 Testes
 
-513 testes automáticos correm com `python -m pytest -q tests`; `python tools/build_test.py` apenas compila cada módulo. Usam um ficheiro SQLite real e um servidor HTTP local real, sem hardware nem rede externa.
+529 testes automáticos correm com `python -m pytest -q tests`; `python tools/build_test.py` apenas compila cada módulo. Usam um ficheiro SQLite real e um servidor HTTP local real, sem hardware nem rede externa.
 
 | Ficheiro de testes | Testes | O que cobre |
 |---|---|---|
@@ -272,9 +273,9 @@ HYDRA-UMC-DATALAKE/
 │   ├── windows.py                               estatísticas por janela: percentis e as estatísticas que se podem pedir
 │   ├── api.py                                   a interface JSON/HTTP, funções, limites
 │   └── main.py                                  ponto de entrada e comando `backup`
-├── tests/                                       513 testes, com migrações e limites
+├── tests/                                       529 testes, com migrações e limites
 ├── docs/                                        a referência da API e o guia de operação
-├── systemd/                                     unidade de serviço para o CM5
+├── systemd/                                     unidades e temporizadores
 ├── tools/                                       executor de compilação e testes, subida de versão, validador de CI, geradores e verificações de README e imagens
 ├── images/                                      Banner e capturas do README
 ├── .github/                                     fluxo de CI e modelos de questões

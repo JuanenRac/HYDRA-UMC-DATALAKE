@@ -17,7 +17,11 @@ that went wrong before are checked here:
   * a service another one waits for (`condition: service_healthy`) has a
     healthcheck, and every `depends_on` name is a service of the stack;
   * a service that listens on `0.0.0.0` inside its container does not run as
-    root (`USER` in its build).
+    root (`USER` in its build);
+  * what each service asks for at start is given: the collector may send its
+    datalake token over the plain http of the stack, the services that refuse an
+    open API have their token, and who reads the datalake has its token;
+  * a healthcheck does not ask a route that a token closes.
 
 Exit status 0 and `COMPOSE_CHECK=PASS` when everything holds.
 """
@@ -49,6 +53,23 @@ def service_blocks(text: str) -> dict[str, list[str]]:
         elif current is not None:
             blocks[current].append(line)
     return blocks
+
+
+def start_conditions(blocks: dict[str, list[str]]) -> list[str]:
+    problems: list[str] = []
+    bodies = {name: "\n".join(lines) for name, lines in blocks.items()}
+    collector = bodies.get("telemetry-collector", "")
+    if "http://datalake:" in collector and "HYDRA_UMC_DATALAKE_TOKEN" in collector and "-datalake-allow-plaintext" not in collector:
+        problems.append("telemetry-collector: refuses to send its token over http without -datalake-allow-plaintext")
+    reports = bodies.get("production-reports", "")
+    if reports and '"0.0.0.0"' in reports and "PRODUCTION_REPORTS_TOKEN" not in reports and "--allow-anonymous" not in reports:
+        problems.append("production-reports: refuses to listen on 0.0.0.0 without a token")
+    if reports and "HYDRA_UMC_DATALAKE_TOKEN" in bodies.get("datalake", "") and "HYDRA_UMC_DATALAKE_TOKEN" not in reports:
+        problems.append("production-reports: the datalake token closes reading and the reports do not have it")
+    for name in ("anomaly-detector", "production-reports"):
+        if re.search(r"urlopen\('http://127\.0\.0\.1:\d+/stats'", bodies.get(name, "")):
+            problems.append(f"{name}: the healthcheck asks /stats, which its token closes")
+    return problems
 
 
 def main() -> int:
@@ -87,6 +108,7 @@ def main() -> int:
         if "0.0.0.0" in body and not re.search(r"^\s+USER\s+\S+", body, re.M):
             problems.append(f"{name}: listens on 0.0.0.0 but its build never sets a non-root USER")
 
+    problems += start_conditions(blocks)
     for name in sorted(healthy_waited_for):
         if name in blocks and not re.search(r"^    healthcheck:", "\n".join(blocks[name]), re.M):
             problems.append(f"{name}: another service waits for it to be healthy, but it has no healthcheck")

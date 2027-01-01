@@ -4,6 +4,16 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- A token of one role no longer opens the other routes to a web page: a route without its own token is answered only under the names of this machine.
+- A clock that jumps ahead cannot empty the history: age is measured from at most one day past the newest stored data.
+- A clock of this machine that is behind answers `503 {"reason": "clock"}` instead of refusing the data for good; refused writes are counted in `GET /metrics`.
+- A tier taken out of the plan file stops at the next start; a retention policy can be removed (`"remove": true`), and the default of `--default-retention-days` goes away with the option.
+- Rows that arrive after the Parquet file of their day was written are added to it.
+- `GET /metrics` says the free disk and the size of the database, and the `disk` health check fails before writing stops.
+- Reads have their own connection and retention deletes in short transactions, so neither holds up the ingest.
+- `backup` checks the copy and takes the plan file with `--plan`; new `restore` command and an example backup unit and timer.
+- The Compose file starts again with every service: the collector may send its token over the private network, the reports have their tokens, and the collector is built with Go 1.26.
+- Documentation: which folders the systemd unit may write, and how to allow another one.
 - Repository structure: the number of automated tests shown in the tree and in the picture is the current one (513).
 ## [0.3.1] - Tests of the failure edges and a higher coverage floor
 

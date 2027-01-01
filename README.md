@@ -18,7 +18,7 @@ GPL-3.0-or-later - see LICENSE
   <img src="https://img.shields.io/badge/License-GPL%203.0--or--later-blue.svg" alt="GPL 3.0 or later">
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB.svg" alt="Python">
   <img src="https://img.shields.io/badge/Storage-SQLite3-003B57.svg" alt="Storage">
-  <img src="https://img.shields.io/badge/Tests-513%20passing-2ea44f.svg" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-529%20passing-2ea44f.svg" alt="Tests">
   <img src="https://img.shields.io/badge/Version-0.3.1-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-functional-0F6CBD.svg" alt="Maturity">
 </p>
@@ -35,7 +35,7 @@ GPL-3.0-or-later - see LICENSE
 |---|---|
 | Version | `0.3.1` |
 | Maturity | Functional |
-| Tests | 513 (`python -m pytest -q tests`) |
+| Tests | 529 (`python -m pytest -q tests`) |
 | Stack | Python / sqlite3 / http.server (ThreadingHTTPServer) / pytest |
 | Target | The Raspberry Pi CM5 of a HYDRA-UMC cell |
 | On real hardware | Not applicable: nothing here runs on hardware |
@@ -51,7 +51,7 @@ Each line is one part of this repository and the light says how far it is today.
 | Area | State | What it means here |
 |---|---|---|
 | Software | 🟡 | Works for its main purpose; the honesty check of this README lists what is still missing |
-| Tests | 🟢 | 513 automated tests, run on every change |
+| Tests | 🟢 | 529 automated tests, run on every change |
 | Real hardware | ⚪ | Not applicable: nothing here runs on hardware |
 | Interface and protocols | 🟡 | The routes or messages it offers are documented and tested with a client; not every client has used them yet |
 | Integration | 🟡 | It runs together with the other services on the CM5 test bench and its messages follow the shared contracts of the SDK |
@@ -125,6 +125,7 @@ Captured on a test bench with made-up sample data and no real installation behin
 * 🧬 **Reversible Schema Migrations:** Real, tested `migrate_up()`/`migrate_down()` tracked via SQLite's own `PRAGMA user_version` - never edit a released migration, add a new one. *(implemented)*
 * 🕐 **Explicit UTC Timestamps:** `GET /stats/range` reports real oldest/newest data as both raw ms and explicit UTC ISO 8601 strings. *(implemented)*
 * 🗑️ **Validated Retention:** Per-series, opt-in retention windows (`GET`/`POST /retention`, `POST /retention/apply`) - a non-positive window is rejected outright. *(implemented)*
+* 🛟 **Safe under a wrong clock and recoverable:** age is never measured further than a day past the newest data, a clock that is behind asks the sender to try again, reads do not hold up the ingest, and `backup` / `restore` check the copy. *(implemented)*
 * 🔐 **Access control and bounded reads:** optional bearer tokens per role (`ingest`, `admin` for the retention routes that delete history, `read`); a non-loopback bind is refused without the first two. A query is bounded (`limit` at most 200000, an aggregate at most 100000 buckets), a timestamp in seconds or from the future is refused, and the history of a series without a retention policy of its own can be kept by a default policy. *(implemented)*
 * 📚 **Pages, batches, catalogue and backup:** a long history is read page by page (`cursor`, announced in the `X-Next-Cursor` header), a window `[start, before)` does not count its boundary point twice, `POST /ingest/batch` stores many samples in one transaction, `GET /series` lists what is stored, and `hydra-umc-datalake backup` writes a consistent copy and keeps the newest ones. *(implemented)*
 * 🧱 **Tier plan, production events and daily Parquet (all optional, off by default):** `--downsample-plan` keeps the rollups of every kind in one file (raw time, a wide and a narrow width such as 1 hour and 1 minute, and how long each lives) and `--downsample-auto-interval-seconds` applies it on a timer as a dry run until `--downsample-delete` is given; `POST /production-events` stores the finished cycles of the job dispatcher as `production_event` samples for the production reports; `--enable-parquet-export` writes one Parquet file per closed UTC day (data only, never overwritten, never deleting) with the optional `pyarrow`. *(implemented, not run on the CM5)*
@@ -187,7 +188,7 @@ Copy the database with the `backup` command, for example `hydra-umc-datalake bac
 
 ## 🧪 Testing
 
-513 automated tests run with `python -m pytest -q tests`; `python tools/build_test.py` only compiles every module. They use a real SQLite file and a real local HTTP server, no hardware and no outside network.
+529 automated tests run with `python -m pytest -q tests`; `python tools/build_test.py` only compiles every module. They use a real SQLite file and a real local HTTP server, no hardware and no outside network.
 
 | Test file | Tests | What it covers |
 |---|---|---|
@@ -272,9 +273,9 @@ HYDRA-UMC-DATALAKE/
 │   ├── windows.py                               window statistics: percentiles and the statistics a request may ask for
 │   ├── api.py                                   the JSON/HTTP surface, roles, limits
 │   └── main.py                                  entry point and `backup` command
-├── tests/                                       513 tests, including migrations and limits
+├── tests/                                       529 tests, including migrations and limits
 ├── docs/                                        the API reference and the operations guide
-├── systemd/                                     service unit for the CM5
+├── systemd/                                     units and timers
 ├── tools/                                       build and test runner, version bump, CI validator, README and picture generators and checks
 ├── images/                                      README banner and screenshots
 ├── .github/                                     CI workflow and issue templates

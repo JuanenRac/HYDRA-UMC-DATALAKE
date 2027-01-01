@@ -102,6 +102,8 @@ def test_a_real_run_writes_both_widths_and_the_narrow_one_expires_first() -> Non
     store = _lake()
     tiers = parse_plan({"tiers": [_tier(raw="1d", fineRetention="2d", rollupRetention="400d")]})
     now = T0 + 20 * DAY
+    # the store is still being fed (something else, just now): age is measured from the clock
+    store.insert(Sample(source_id="a", kind="heartbeat", timestamp=now, fields={"n": 1.0}))
     report = apply_plan(store, tiers, dry_run=False, fine_rollups=True, max_buckets=100_000, clock=lambda: now)
     assert report["fineBuckets"] > 0
     widths = {r["bucketMs"] for r in store.read_rollups(kind="temp", field="j1", limit=100_000)}
@@ -283,7 +285,7 @@ class _FakeParquet:
             def from_arrays(arrays: list[Any], schema: Schema) -> "Table":
                 return Table({name: list(arrays[i]) for i, (name, _) in enumerate(schema.fields)})
 
-        pa.schema = lambda fields: Schema(fields)  # type: ignore[attr-defined]
+        pa.schema = lambda fields, metadata=None: Schema(fields)  # type: ignore[attr-defined]
         pa.array = lambda values, type=None: values  # type: ignore[attr-defined]
         pa.Table = Table  # type: ignore[attr-defined]
         pq = types.ModuleType("pyarrow.parquet")
@@ -301,6 +303,7 @@ class _FakeParquet:
                 Path(self.path).write_text(json.dumps(fake.tables[self.path]), encoding="utf-8")
 
         pq.ParquetWriter = Writer  # type: ignore[attr-defined]
+        pq.read_schema = lambda path: types.SimpleNamespace(metadata=None)  # type: ignore[attr-defined]
         pa.parquet = pq  # type: ignore[attr-defined]
         monkeypatch.setitem(sys.modules, "pyarrow", pa)
         monkeypatch.setitem(sys.modules, "pyarrow.parquet", pq)
