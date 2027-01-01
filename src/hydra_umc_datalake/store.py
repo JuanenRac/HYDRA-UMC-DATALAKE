@@ -40,6 +40,12 @@ logger = logging.getLogger("hydra_umc_datalake.downsample")
 
 MAX_SEQUENCE = 2**53 - 1
 
+# "Now" for anything that deletes by age is never later than the newest stored sample plus this: a clock that jumped a year ahead
+# must not take the whole history with it.
+CLOCK_MARGIN_MS = 86_400_000
+# Rows deleted per transaction: the lock is released between them, so a long purge does not stop the ingest.
+DELETE_BATCH_ROWS = 5000
+
 
 @dataclass(frozen=True)
 class Sample:
@@ -284,6 +290,11 @@ CREATE TABLE IF NOT EXISTS rollups (
     PRIMARY KEY (source_id, kind, field, bucket_ms, bucket_start)
 );
 CREATE INDEX IF NOT EXISTS idx_rollups_series ON rollups (kind, field, bucket_start);
+CREATE TABLE IF NOT EXISTS plan_policies (
+    kind TEXT NOT NULL,
+    field TEXT NOT NULL,
+    PRIMARY KEY (kind, field)
+);
 """
 
 
@@ -331,6 +342,12 @@ class TimeSeriesStore:
                 self._conn.execute("PRAGMA journal_mode = WAL")
                 self._conn.execute("PRAGMA synchronous = NORMAL")
             migrate_up(self._conn)
+        # Reads have a connection of their own (WAL lets them run beside a write); a ``:memory:`` store has only one.
+        if self._path is None:
+            self._read_conn, self._read_lock = self._conn, self._lock
+        else:
+            self._read_conn, self._read_lock = sqlite3.connect(str(path), check_same_thread=False), threading.Lock()
+            self._read_conn.execute("PRAGMA query_only = ON")
 
     def free_disk_bytes(self) -> int | None:
         """Real free space, in bytes, on the filesystem backing this
@@ -374,6 +391,9 @@ class TimeSeriesStore:
 
     def close(self) -> None:
         with self._lock:
+            if self._read_conn is not self._conn:
+                with self._read_lock:
+                    self._read_conn.close()
             self._conn.close()
 
     def __enter__(self) -> "TimeSeriesStore":
@@ -516,8 +536,8 @@ class TimeSeriesStore:
             f"field {direction}, id {direction} LIMIT ?"
         )
         params.append(limit + 1)
-        with self._lock:
-            rows = self._conn.execute(sql, params).fetchall()
+        with self._read_lock:
+            rows = self._read_conn.execute(sql, params).fetchall()
         more = len(rows) > limit
         rows = rows[:limit]
         points = [
@@ -537,8 +557,8 @@ class TimeSeriesStore:
         def one(operator: str, bound: int | None, order: str) -> Point | None:
             if bound is None:
                 return None
-            with self._lock:
-                row = self._conn.execute(
+            with self._read_lock:
+                row = self._read_conn.execute(
                     "SELECT source_id, kind, field, timestamp, value FROM samples "
                     f"WHERE source_id = ? AND kind = ? AND field = ? AND timestamp {operator} ? "
                     f"ORDER BY timestamp {order}, id {order} LIMIT 1",
@@ -560,8 +580,8 @@ class TimeSeriesStore:
             params.append(kind)
         sql += " GROUP BY source_id, kind, field ORDER BY kind, field, source_id LIMIT ?"
         params.append(limit)
-        with self._lock:
-            rows = self._conn.execute(sql, params).fetchall()
+        with self._read_lock:
+            rows = self._read_conn.execute(sql, params).fetchall()
         return [
             {"sourceId": r[0], "kind": r[1], "field": r[2], "count": int(r[3]), "firstTimestamp": int(r[4]), "lastTimestamp": int(r[5])}
             for r in rows
@@ -594,8 +614,13 @@ class TimeSeriesStore:
             self._conn.commit()
         return len(rows)
 
+    def max_row_id(self) -> int:
+        """The number of the newest row stored; a later insert always has a larger one."""
+        with self._read_lock:
+            return int(self._read_conn.execute("SELECT COALESCE(MAX(id), 0) FROM samples").fetchone()[0])
+
     def export_page(
-        self, *, start_ms: int, end_ms: int, after: tuple[int, int] | None = None, limit: int = 50_000
+        self, *, start_ms: int, end_ms: int, after: tuple[int, int] | None = None, limit: int = 50_000, newer_than_id: int = 0
     ) -> list[tuple[int, int, str, str, str, float, int]]:
         """One page of the raw points with ``start_ms <= timestamp < end_ms`` in a stable order (timestamp, then row id), for the
         export to files. ``after`` is the ``(timestamp, id)`` of the last row of the previous page; the lock is held for one page
@@ -604,13 +629,16 @@ class TimeSeriesStore:
             raise ValueError("limit must be positive")
         sql = "SELECT timestamp, id, source_id, kind, field, value, seq FROM samples WHERE timestamp >= ? AND timestamp < ?"
         params: list[object] = [start_ms, end_ms]
+        if newer_than_id:
+            sql += " AND id > ?"
+            params.append(newer_than_id)
         if after is not None:
             sql += " AND (timestamp > ? OR (timestamp = ? AND id > ?))"
             params += [after[0], after[0], after[1]]
         sql += " ORDER BY timestamp, id LIMIT ?"
         params.append(limit)
-        with self._lock:
-            rows = self._conn.execute(sql, params).fetchall()
+        with self._read_lock:
+            rows = self._read_conn.execute(sql, params).fetchall()
         return [(int(r[0]), int(r[1]), r[2], r[3], r[4], float(r[5]), int(r[6])) for r in rows]
 
     def known_fields(self, kind: str) -> list[str]:
@@ -701,10 +729,16 @@ class TimeSeriesStore:
         partial = target.with_suffix(".partial")
         copy = sqlite3.connect(str(partial))
         try:
-            with self._lock:
-                self._conn.backup(copy)
-        finally:
-            copy.close()
+            try:
+                with self._read_lock:
+                    self._read_conn.backup(copy)
+                if copy.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                    raise sqlite3.DatabaseError("the copy did not pass the integrity check")
+            finally:
+                copy.close()
+        except BaseException:
+            partial.unlink(missing_ok=True)
+            raise
         partial.replace(target)
         if keep:
             copies = sorted(directory.glob("datalake-*.sqlite3"), key=lambda p: (p.stat().st_mtime, p.name))
@@ -754,8 +788,8 @@ class TimeSeriesStore:
             f"FROM samples WHERE {where} "
             f"GROUP BY bucket_idx ORDER BY bucket_idx ASC"
         )
-        with self._lock:
-            rows = self._conn.execute(sql, [start, bucket_ms, *params]).fetchall()
+        with self._read_lock:
+            rows = self._read_conn.execute(sql, [start, bucket_ms, *params]).fetchall()
         return [
             Bucket(bucket_start=start + int(idx) * bucket_ms, value=val, count=count)
             for idx, val, count in rows
@@ -763,16 +797,16 @@ class TimeSeriesStore:
 
     def sample_count(self) -> int:
         """Total rows stored - real operational visibility for /stats."""
-        with self._lock:
-            (count,) = self._conn.execute("SELECT COUNT(*) FROM samples").fetchone()
+        with self._read_lock:
+            (count,) = self._read_conn.execute("SELECT COUNT(*) FROM samples").fetchone()
         return int(count)
 
     def timestamp_range(self) -> tuple[int | None, int | None]:
         """Real oldest/newest stored timestamps (unix ms), or (None,
         None) for an empty store - never (0, 0), which would be a real,
         valid timestamp (1970-01-01T00:00:00Z) and therefore a lie."""
-        with self._lock:
-            oldest, newest = self._conn.execute(
+        with self._read_lock:
+            oldest, newest = self._read_conn.execute(
                 "SELECT MIN(timestamp), MAX(timestamp) FROM samples"
             ).fetchone()
         return (
@@ -828,7 +862,7 @@ class TimeSeriesStore:
     def retention_preview(self, *, at_ms: int | None = None) -> dict[str, object]:
         """What `apply_retention()` would delete now, counted and not deleted: `{"wouldDelete": n, "policies": [{"kind", "field", "count"}, ...]}`.
         The default policy (`*`/`*`) is counted over the series that have no policy of their own and is listed with `kind` and `field` of `*`."""
-        current = at_ms if at_ms is not None else now_ms()
+        current = at_ms if at_ms is not None else self.reference_now()
         with self._lock:
             policies = self._conn.execute("SELECT kind, field, retention_ms FROM retention_policies").fetchall()
             listed: list[dict[str, object]] = []
@@ -850,43 +884,93 @@ class TimeSeriesStore:
                 listed.append({"kind": "*", "field": "*", "count": int(count)})
         return {"wouldDelete": sum(int(item["count"]) for item in listed), "policies": listed}  # type: ignore[call-overload]
 
+    def reference_now(self, clock_ms: int | None = None) -> int:
+        """The time that age is measured from: the clock, but never past the newest thing stored (sample or rollup) plus a day."""
+        current = clock_ms if clock_ms is not None else now_ms()
+        self.ensure_rollup_tables()
+        with self._read_lock:
+            newest = self._read_conn.execute(
+                "SELECT MAX(t) FROM (SELECT MAX(timestamp) AS t FROM samples UNION ALL SELECT MAX(bucket_start) FROM rollups)").fetchone()[0]
+        if newest is None or current <= newest + CLOCK_MARGIN_MS:
+            return current
+        logger.warning("the clock is over a day past the newest stored data: age is measured from that data, not from the clock")
+        return newest + CLOCK_MARGIN_MS
+
+    def remove_retention_policy(self, *, kind: str, field: str) -> bool:
+        """Removes a retention policy (nothing is deleted by this). True when there was one."""
+        with self._lock:
+            cursor = self._conn.execute("DELETE FROM retention_policies WHERE kind = ? AND field = ?", (kind, field))
+            self._conn.commit()
+        return cursor.rowcount > 0
+
+    def default_retention_from_option(self, retention_ms: int) -> str | None:
+        """Writes the default policy of ``--default-retention-days`` and remembers that the option made it; with 0, removes the one
+        a former start made. Returns a sentence for the log, or None. A default policy set over the API is left alone."""
+        with self._lock:
+            self._conn.execute("CREATE TABLE IF NOT EXISTS option_policies (name TEXT PRIMARY KEY, retention_ms INTEGER NOT NULL)")
+            self._conn.commit()
+            made = self._conn.execute("SELECT retention_ms FROM option_policies WHERE name = 'default'").fetchone()
+        current = self.get_retention_policy(kind="*", field="*")
+        if retention_ms > 0:
+            self.set_retention_policy(kind="*", field="*", retention_ms=retention_ms)
+            with self._lock:
+                self._conn.execute("INSERT OR REPLACE INTO option_policies VALUES ('default', ?)", (retention_ms,))
+                self._conn.commit()
+            return None
+        if current is None:
+            return None
+        if made is None or made[0] != current:
+            return f"a default retention of {current} ms is still in force (remove it with POST /retention and remove=true)"
+        self.remove_retention_policy(kind="*", field="*")
+        with self._lock:
+            self._conn.execute("DELETE FROM option_policies WHERE name = 'default'")
+            self._conn.commit()
+        return "the default retention of a former --default-retention-days was removed"
+
     def apply_retention(self, *, at_ms: int | None = None) -> int:
         """Real deletion of every sample older than its (kind, field)'s
-        configured retention window, evaluated against `at_ms` (real
-        wall-clock UTC time by default - see `now_ms()` below). A series
-        with no policy of its own is only touched if a default policy
-        (``*``/``*``) was configured: retention is opt-in, never a global
+        configured retention window, evaluated against `at_ms` (without it,
+        :meth:`reference_now`, which a wrong clock cannot push ahead of the
+        data). A series with no policy of its own is only touched if a default
+        policy (``*``/``*``) was configured: retention is opt-in, never a global
         default that could surprise an operator who never asked for it.
-        When rows were deleted, the space they took is given back to the
-        disk (incremental vacuum on a database created by this version,
-        and a checkpoint of the write-ahead log). Returns the real number
-        of rows deleted."""
-        current = at_ms if at_ms is not None else now_ms()
+        Rows go in short transactions, so the ingest
+        is not held up. When rows were deleted, the space they took is given back
+        to the disk (incremental vacuum on a database created by this version,
+        and a checkpoint of the write-ahead log). Returns the real number of
+        rows deleted."""
+        current = at_ms if at_ms is not None else self.reference_now()
         with self._lock:
-            policies = self._conn.execute(
-                "SELECT kind, field, retention_ms FROM retention_policies"
-            ).fetchall()
-            deleted = 0
-            default_ms: int | None = None
-            for kind, field, retention_ms in policies:
-                if kind == "*" and field == "*":
-                    default_ms = retention_ms
-                    continue
-                cutoff = current - retention_ms
-                cursor = self._conn.execute(
-                    "DELETE FROM samples WHERE kind = ? AND field = ? AND timestamp < ?",
-                    (kind, field, cutoff),
-                )
-                deleted += cursor.rowcount
-            if default_ms is not None:
-                cursor = self._conn.execute(
-                    "DELETE FROM samples WHERE timestamp < ? AND NOT EXISTS ("
-                    "SELECT 1 FROM retention_policies p WHERE p.kind = samples.kind AND p.field = samples.field)",
-                    (current - default_ms,),
-                )
-                deleted += cursor.rowcount
-            self._conn.commit()
-            if deleted and self._path is not None:
+            policies = self._conn.execute("SELECT kind, field, retention_ms FROM retention_policies").fetchall()
+        parts: list[str] = []
+        params: list[object] = []
+        default_ms: int | None = None
+        for kind, field, retention_ms in policies:
+            if kind == "*" and field == "*":
+                default_ms = retention_ms
+                continue
+            parts.append("(kind = ? AND field = ? AND timestamp < ?)")
+            params += [kind, field, current - retention_ms]
+        if default_ms is not None:
+            parts.append(
+                "(timestamp < ? AND NOT EXISTS (SELECT 1 FROM retention_policies p WHERE p.kind = samples.kind AND p.field = samples.field))"
+            )
+            params.append(current - default_ms)
+        if not parts:
+            return 0
+        doomed = " OR ".join(parts)
+        deleted = 0
+        while True:
+            with self._lock:
+                count = self._conn.execute(
+                    f"DELETE FROM samples WHERE id IN (SELECT id FROM samples WHERE {doomed} LIMIT {DELETE_BATCH_ROWS})", params
+                ).rowcount
+                self._conn.commit()
+            deleted += count
+            if count < DELETE_BATCH_ROWS:
+                break
+        if deleted and self._path is not None:
+            with self._lock:
                 try:
                     # the pragma only runs while its (empty) result is fetched
                     self._conn.execute("PRAGMA incremental_vacuum").fetchall()
@@ -1059,6 +1143,19 @@ class TimeSeriesStore:
             self._conn.commit()
         return cursor.rowcount > 0
 
+    def replace_plan_policies(self, keys: set[tuple[str, str]]) -> list[tuple[str, str]]:
+        """Records the (kind, field) the plan now has and removes the policies an earlier plan made and this one does not: a
+        tier taken out of the file stops summarising and deleting. Policies set over the API are not touched."""
+        self.ensure_rollup_tables()
+        with self._lock:
+            before = {(r[0], r[1]) for r in self._conn.execute("SELECT kind, field FROM plan_policies")}
+            gone = sorted(before - keys)
+            self._conn.executemany("DELETE FROM downsample_policies WHERE kind = ? AND field = ?", gone)
+            self._conn.execute("DELETE FROM plan_policies")
+            self._conn.executemany("INSERT INTO plan_policies (kind, field) VALUES (?, ?)", sorted(keys))
+            self._conn.commit()
+        return gone
+
     def list_downsample_policies(self) -> list[dict[str, object]]:
         self.ensure_rollup_tables()
         has_fine = self._policy_has_fine_column()
@@ -1102,8 +1199,8 @@ class TimeSeriesStore:
             if value is not None:
                 clauses.append(f"{column} {operator} ?")
                 params.append(value)
-        with self._lock:
-            rows = self._conn.execute(
+        with self._read_lock:
+            rows = self._read_conn.execute(
                 "SELECT source_id, bucket_ms, bucket_start, n, vmin, vmax, vsum FROM rollups "
                 f"WHERE {' AND '.join(clauses)} ORDER BY bucket_start {'DESC' if descending else 'ASC'}, source_id ASC, bucket_ms ASC LIMIT ?",
                 [*params, limit],
@@ -1130,7 +1227,7 @@ class TimeSeriesStore:
         its own width); without it the value stays stored and unused."""
         if max_buckets <= 0:
             raise ValueError("max_buckets must be positive")
-        current = at_ms if at_ms is not None else now_ms()
+        current = at_ms if at_ms is not None else self.reference_now()
         self.ensure_rollup_tables()
         report: dict[str, object] = {}
         series_totals: dict[tuple[str, str, str], list[int]] = {}

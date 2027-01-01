@@ -27,6 +27,18 @@ How to run the optional features of the data lake. Everything here is **off by d
 
 The options go on the command line of the service, for example in the `ExecStart` line of the systemd unit. The two fine-rollup settings can also live in the environment file the unit already reads (`/etc/hydra-umc/datalake.env`), so they can be changed without editing the unit; a wrong value there stops the start instead of being ignored.
 
+## Writing outside the data folder (systemd)
+
+The unit runs with `ProtectSystem=strict` and may write only `/opt/hydra-umc/datalake/data`. An option that writes somewhere else fails until that folder is allowed. Either keep it inside `data/` (for example `--parquet-export-dir /opt/hydra-umc/datalake/data/parquet`) or add a drop-in with `systemctl edit hydra-umc-datalake`:
+
+```ini
+[Service]
+# the folder of --parquet-export-dir, of the backups, or of the plan file that --downsample-admin replaces
+ReadWritePaths=/var/lib/hydra-umc/parquet
+```
+
+The folder must exist and belong to the user of the service (`hydra-umc-datalake`).
+
 ## Downsampling step by step
 
 1. **Decide the policy** per series: how long the raw points stay (`rawMs`), the width of the rollup (`bucketMs`) and, if wanted, how long the rollups stay (`rollupRetentionMs`). A default policy for every other series is `"kind": "*", "field": "*"`.
@@ -42,6 +54,7 @@ Things to know:
 - A point that arrives late for an already rolled-up bucket is merged into that rollup on the next run.
 - Changing `bucketMs` of a policy later does not rewrite old rollups; both widths stay (filter with `bucketMs` when reading).
 - Removing a policy does not delete its rollups; they stay until a policy with `rollupRetentionMs` covers them.
+- A tier taken out of the plan file is removed at the next start (the log says so). Policies set with `POST /downsample` are not touched.
 
 ### The fine level (optional, off by default)
 
@@ -99,7 +112,7 @@ The existing retention (`POST /retention`, `POST /retention/apply`, `--default-r
 
 ## Production events and the daily Parquet export
 
-`POST /production-events` (see [`API.md`](API.md)) and the Parquet export are separate switches and both are off by default. The export is the offline door for dashboards, synthetic-data tools and notebooks: one file per closed UTC day, data only, never overwritten and never deleting. Keep the raw points (`raw` of the tier, or the retention) for at least two days so a day is complete when the export reaches it.
+`POST /production-events` (see [`API.md`](API.md)) and the Parquet export are separate switches and both are off by default. The export is the offline door for dashboards, synthetic-data tools and notebooks: one file per closed UTC day, data only, never deleting. Rows of a day that arrive after its file was written are added to it (the file is rewritten; what it held stays). Keep the raw points (`raw` of the tier, or the retention) for at least two days so a day is complete when the export reaches it.
 
 ## What the tests cover
 

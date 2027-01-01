@@ -1,0 +1,16 @@
+# =============================================================================
+# HYDRA-UMC-DATALAKE - Backup timer
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
+# Not enabled by any installer: `systemctl enable --now hydra-umc-datalake-backup.timer` turns it on.
+[Unit]
+Description=Daily backup of the HYDRA-UMC-DATALAKE history
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -18,7 +18,7 @@ GPL-3.0-or-later - see LICENSE
   <img src="https://img.shields.io/badge/License-GPL%203.0--or--later-blue.svg" alt="GPL 3.0 or later">
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB.svg" alt="Python">
   <img src="https://img.shields.io/badge/Storage-SQLite3-003B57.svg" alt="Storage">
-  <img src="https://img.shields.io/badge/Tests-513%20passing-2ea44f.svg" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-529%20passing-2ea44f.svg" alt="Tests">
   <img src="https://img.shields.io/badge/Version-0.3.1-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-functional-0F6CBD.svg" alt="Maturity">
 </p>
@@ -35,7 +35,7 @@ GPL-3.0-or-later - see LICENSE
 |---|---|
 | 版本 | `0.3.1` |
 | 成熟度 | 可用 |
-| 测试 | 513 (`python -m pytest -q tests`) |
+| 测试 | 529 (`python -m pytest -q tests`) |
 | 技术栈 | Python / sqlite3 / http.server (ThreadingHTTPServer) / pytest |
 | 目标 | HYDRA-UMC 工作单元的 Raspberry Pi CM5 |
 | 真实硬件 | 不适用：这里的内容不在硬件上运行 |
@@ -51,7 +51,7 @@ GPL-3.0-or-later - see LICENSE
 | 领域 | 状态 | 在这里的含义 |
 |---|---|---|
 | 软件 | 🟡 | 主要用途可用；本 README 中的诚实性检查列出了仍然缺少的内容 |
-| 测试 | 🟢 | 513 项自动测试，每次变更都会运行 |
+| 测试 | 🟢 | 529 项自动测试，每次变更都会运行 |
 | 真实硬件 | ⚪ | 不适用：这里的内容不在硬件上运行 |
 | 接口与协议 | 🟡 | 提供的路由或消息已有文档，并用客户端测试过；尚未被所有客户端使用 |
 | 集成 | 🟡 | 在 CM5 测试台上与其他服务一起运行，其消息遵循 SDK 的共享契约 |
@@ -128,6 +128,7 @@ flowchart LR
 * 🧬 **可逆的模式迁移：** 真实的、经过测试的 `migrate_up()`/`migrate_down()`，通过 SQLite 自身的 `PRAGMA user_version` 进行跟踪——切勿修改已发布的迁移，而是新增一个。*(已实现)*
 * 🕐 **显式 UTC 时间戳：** `GET /stats/range` 以原始毫秒数和显式的 UTC ISO 8601 字符串两种形式，报告真实的最早/最新数据。*(已实现)*
 * 🗑️ **经过验证的保留策略：** 按序列、可选启用的保留窗口（`GET`/`POST /retention`、`POST /retention/apply`）——非正数窗口会被直接拒绝。*(已实现)*
+* 🛟 **时钟错误时仍安全且可恢复：** 数据年龄最多以最新数据之后一天为基准；本机时钟落后时要求发送方重试；读取不会阻塞写入；`backup` / `restore` 会校验副本。*（已实现）*
 * 🔐 **访问控制与有界读取：** 按角色提供可选的 Bearer 令牌（`ingest`、负责删除历史的保留路由所用的 `admin`、`read`）；绑定到非回环地址时，缺少前两个令牌将被拒绝。查询有上限（`limit` 最多 200000，聚合最多 100000 个桶），以秒为单位或来自未来的时间戳会被拒绝，没有自身保留策略的序列的历史可由默认策略管理。*(已实现)*
 * 📚 **分页、批量、目录与备份：** 长历史按页读取（`cursor`，通过 `X-Next-Cursor` 响应头告知），窗口 `[start, before)` 不会重复计算边界点，`POST /ingest/batch` 在一个事务中保存多个样本，`GET /series` 列出已存储的内容，`hydra-umc-datalake backup` 写出一致的副本并只保留最新的几份。 *(已实现)*
 * 🧱 **分层计划、生产事件与每日 Parquet(均为可选，默认关闭):** `--downsample-plan` 把每种类型的汇总(原始数据保留时间、1 小时和 1 分钟这样的宽窄两种宽度，以及各自的保留时间)集中在一个文件中，`--downsample-auto-interval-seconds` 用定时器应用它，在给出 `--downsample-delete` 之前只做试运行；`POST /production-events` 把作业调度器已完成的周期保存为供生产报表使用的 `production_event` 样本；`--enable-parquet-export` 借助可选的 `pyarrow` 为每个已结束的 UTC 日写出一个 Parquet 文件(只含数据，从不覆盖，也不删除任何内容)。 *(已实现，未在 CM5 上运行)*
@@ -190,7 +191,7 @@ curl http://127.0.0.1:8095/stats
 
 ## 🧪 测试
 
-运行 `python -m pytest -q tests` 会执行 513 个自动测试；`python tools/build_test.py` 只编译每个模块。测试使用真实的 SQLite 文件和本地 HTTP 服务器，不需要硬件和外部网络。
+运行 `python -m pytest -q tests` 会执行 529 个自动测试；`python tools/build_test.py` 只编译每个模块。测试使用真实的 SQLite 文件和本地 HTTP 服务器，不需要硬件和外部网络。
 
 | 测试文件 | 测试数 | 覆盖内容 |
 |---|---|---|
@@ -275,9 +276,9 @@ HYDRA-UMC-DATALAKE/
 │   ├── windows.py                               窗口统计：百分位数及可请求的统计量
 │   ├── api.py                                   JSON/HTTP 接口、角色、限制
 │   └── main.py                                  入口和 `backup` 命令
-├── tests/                                       513 项测试（含迁移与限制）
+├── tests/                                       529 项测试（含迁移与限制）
 ├── docs/                                        API 参考和运维指南
-├── systemd/                                     CM5 的服务单元
+├── systemd/                                     服务单元和定时器
 ├── tools/                                       构建与测试运行器、版本提升、CI 校验、README 与图片的生成和检查
 ├── images/                                      README 横幅和截图
 ├── .github/                                     CI 工作流和 Issue 模板

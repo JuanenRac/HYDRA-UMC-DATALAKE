@@ -1,0 +1,26 @@
+# =============================================================================
+# HYDRA-UMC-DATALAKE - Backup oneshot unit
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
+# A consistent copy of the database, checked before it counts (PRAGMA integrity_check), while the service keeps running.
+# The copies stay inside the data folder, the only one the service may write; copy them off the machine to survive its disk.
+[Unit]
+Description=Back up the HYDRA-UMC-DATALAKE history
+
+[Service]
+Type=oneshot
+User=hydra-umc-datalake
+Group=hydra-umc-datalake
+WorkingDirectory=/opt/hydra-umc/datalake
+Environment=PYTHONPATH=/opt/hydra-umc/datalake/src
+ExecStart=/usr/bin/python3 -m hydra_umc_datalake.main backup --db /opt/hydra-umc/datalake/data/datalake.sqlite3 --dest /opt/hydra-umc/datalake/data/backups --keep 7
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/opt/hydra-umc/datalake/data
+PrivateNetwork=true
+MemoryAccounting=yes
+MemoryHigh=128M
+MemoryMax=256M

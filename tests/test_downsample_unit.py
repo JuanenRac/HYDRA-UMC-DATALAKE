@@ -48,6 +48,8 @@ class Clock:
 def lake() -> Iterator[tuple[str, TimeSeriesStore]]:
     store = TimeSeriesStore(":memory:")
     store.insert_many([Sample(source_id="a", kind="temp", timestamp=T0 + i * (DAY // 2), fields={"j1": float(i)}) for i in range(8)])
+    # something else is still arriving, so age is measured from the clock
+    store.insert_many([Sample(source_id="z", kind="heartbeat", timestamp=T0 + 30 * DAY, fields={"n": 1.0})])
     server = DatalakeServer(("127.0.0.1", 0), store, enable_downsampling=True, clock=Clock(), tokens={"admin": TOKEN})
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -90,7 +92,7 @@ def test_only_an_explicit_false_applies(lake: tuple[str, TimeSeriesStore]) -> No
     result = _run(url, HYDRA_UMC_DATALAKE_DOWNSAMPLE_DRY_RUN="false")
     assert result.returncode == 0, result.stderr
     assert "APPLYING" in result.stdout and '"dryRun": false' in result.stdout
-    assert store.sample_count() == 0
+    assert store.sample_count() == 1  # the recent one
 
 
 @pytest.mark.skipif(not HAVE_TOOLS, reason="needs sh and curl")
@@ -111,4 +113,4 @@ def test_a_wrong_token_or_an_unreachable_service_fails_the_unit(lake: tuple[str,
     url, store = lake
     assert _run(url, HYDRA_UMC_DATALAKE_ADMIN_TOKEN="b" * 16, HYDRA_UMC_DATALAKE_DOWNSAMPLE_DRY_RUN="false").returncode != 0
     assert _run("http://127.0.0.1:9").returncode != 0
-    assert store.sample_count() == 8
+    assert store.sample_count() == 9

@@ -18,7 +18,7 @@ GPL-3.0-or-later - see LICENSE
   <img src="https://img.shields.io/badge/License-GPL%203.0--or--later-blue.svg" alt="GPL 3.0 or later">
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB.svg" alt="Python">
   <img src="https://img.shields.io/badge/Storage-SQLite3-003B57.svg" alt="Storage">
-  <img src="https://img.shields.io/badge/Tests-513%20passing-2ea44f.svg" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-529%20passing-2ea44f.svg" alt="Tests">
   <img src="https://img.shields.io/badge/Version-0.3.1-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-functional-0F6CBD.svg" alt="Maturity">
 </p>
@@ -35,7 +35,7 @@ GPL-3.0-or-later - see LICENSE
 |---|---|
 | Versione | `0.3.1` |
 | Maturità | Funzionale |
-| Test | 513 (`python -m pytest -q tests`) |
+| Test | 529 (`python -m pytest -q tests`) |
 | Tecnologia | Python / sqlite3 / http.server (ThreadingHTTPServer) / pytest |
 | Destinazione | Il Raspberry Pi CM5 di una cella HYDRA-UMC |
 | Su hardware reale | Non applicabile: nulla qui gira su hardware |
@@ -51,7 +51,7 @@ Ogni riga è una parte di questo repository e il semaforo dice a che punto è og
 | Area | Stato | Cosa significa qui |
 |---|---|---|
 | Software | 🟡 | Funziona per il suo scopo principale; la verifica di onestà di questo README elenca ciò che manca ancora |
-| Test | 🟢 | 513 test automatici, eseguiti a ogni modifica |
+| Test | 🟢 | 529 test automatici, eseguiti a ogni modifica |
 | Hardware reale | ⚪ | Non applicabile: nulla qui gira su hardware |
 | Interfaccia e protocolli | 🟡 | Le rotte o i messaggi offerti sono documentati e provati con un client; non tutti i client li hanno ancora usati |
 | Integrazione | 🟡 | Funziona insieme agli altri servizi sul banco prova CM5 e i suoi messaggi seguono i contratti condivisi dell'SDK |
@@ -125,6 +125,7 @@ Catturate su un banco di prova con dati di esempio inventati e senza alcuna inst
 * 🧬 **Migrazioni di Schema Reversibili:** `migrate_up()`/`migrate_down()` reali e testate, tracciate tramite il `PRAGMA user_version` proprio di SQLite - mai modificare una migrazione già rilasciata, aggiungerne una nuova. *(implementato)*
 * 🕐 **Timestamp UTC Espliciti:** `GET /stats/range` riporta i dati reali più vecchi/recenti sia come ms grezzi sia come stringhe ISO 8601 UTC esplicite. *(implementato)*
 * 🗑️ **Retention Validata:** Finestre di retention per serie, opt-in (`GET`/`POST /retention`, `POST /retention/apply`) - una finestra non positiva viene rifiutata categoricamente. *(implementato)*
+* 🛟 **Sicuro con un orologio sbagliato e recuperabile:** l'età non viene mai misurata oltre un giorno dopo il dato più recente, un orologio indietro chiede al mittente di riprovare, le letture non rallentano l'ingestione e `backup` / `restore` controllano la copia. *(implementato)*
 * 🔐 **Controllo degli accessi e letture limitate:** token bearer opzionali per ruolo (`ingest`, `admin` per le rotte di retention che cancellano la storia, `read`); un bind non locale viene rifiutato senza i primi due. Una query è limitata (`limit` al massimo 200000, un'aggregazione al massimo 100000 bucket), un timestamp in secondi o dal futuro viene rifiutato, e la storia di una serie senza una politica di retention propria può essere gestita da una politica predefinita. *(implementato)*
 * 📚 **Pagine, lotti, catalogo e copia di sicurezza:** una cronologia lunga si legge pagina per pagina (`cursor`, annunciato nell'intestazione `X-Next-Cursor`), una finestra `[start, before)` non conta due volte il suo punto limite, `POST /ingest/batch` salva molti campioni in una sola transazione, `GET /series` elenca ciò che è memorizzato e `hydra-umc-datalake backup` scrive una copia coerente e conserva le più recenti. *(implementato)*
 * 🧱 **Piano a livelli, eventi di produzione e Parquet giornaliero (tutto facoltativo, disattivato per impostazione predefinita):** `--downsample-plan` raccoglie in un file i riepiloghi di ogni tipo (tempo grezzo, una larghezza ampia e una stretta come 1 ora e 1 minuto, e quanto vive ciascuna) e `--downsample-auto-interval-seconds` lo applica con un timer in prova a vuoto finché non viene dato `--downsample-delete`; `POST /production-events` memorizza i cicli terminati del distributore di lavori come campioni `production_event` per i report di produzione; `--enable-parquet-export` scrive un file Parquet per ogni giorno UTC chiuso (solo dati, mai sovrascritto, nulla cancellato) con il `pyarrow` facoltativo. *(implementato, non eseguito sulla CM5)*
@@ -187,7 +188,7 @@ Copia il database con il comando `backup`, per esempio `hydra-umc-datalake backu
 
 ## 🧪 Test
 
-513 test automatici si eseguono con `python -m pytest -q tests`; `python tools/build_test.py` compila soltanto ogni modulo. Usano un vero file SQLite e un vero server HTTP locale, senza hardware né rete esterna.
+529 test automatici si eseguono con `python -m pytest -q tests`; `python tools/build_test.py` compila soltanto ogni modulo. Usano un vero file SQLite e un vero server HTTP locale, senza hardware né rete esterna.
 
 | File di test | Test | Cosa copre |
 |---|---|---|
@@ -273,9 +274,9 @@ HYDRA-UMC-DATALAKE/
 │   ├── windows.py                               statistiche per finestra: percentili e statistiche richiedibili
 │   ├── api.py                                   l'interfaccia JSON/HTTP, ruoli, limiti
 │   └── main.py                                  punto di ingresso e comando `backup`
-├── tests/                                       513 test, con migrazioni e limiti
+├── tests/                                       529 test, con migrazioni e limiti
 ├── docs/                                        il riferimento dell'API e la guida operativa
-├── systemd/                                     unità di servizio per la CM5
+├── systemd/                                     unità e timer
 ├── tools/                                       esecutore di build e test, aumento di versione, validatore CI, generatori e controlli di README e immagini
 ├── images/                                      Banner e schermate del README
 ├── .github/                                     workflow CI e modelli di segnalazione

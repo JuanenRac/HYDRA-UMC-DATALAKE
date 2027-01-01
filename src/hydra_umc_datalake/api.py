@@ -13,10 +13,13 @@ requests without pulling in an ASGI/WSGI framework for 4 routes.
 from __future__ import annotations
 
 import base64
+from collections import Counter
 import hmac
 import json
+import logging
 import socket
 import sqlite3
+import threading
 import time
 import zlib
 from collections.abc import Callable
@@ -66,6 +69,9 @@ _INT64_MAX = 2**63 - 1
 # What a token allows: "ingest" writes samples, "admin" changes and applies the retention
 # policies (it deletes history), "read" queries.
 ROLES = ("ingest", "admin", "read")
+
+
+logger = logging.getLogger("hydra_umc_datalake.api")
 
 
 class RequestBodyTooLarge(ValueError):
@@ -219,6 +225,14 @@ def _validate_real_int(value: object, *, name: str) -> int:
     return int(value)
 
 
+class AheadOfClock(ValueError):
+    """The sample is further ahead of this machine's clock than the allowed skew."""
+
+    def __init__(self, message: str, timestamp: int) -> None:
+        super().__init__(message)
+        self.timestamp = timestamp
+
+
 def _sample_from_body(body: dict, server: "DatalakeServer") -> Sample:
     """Validates one sample object (also each element of a batch) and returns it; anything wrong is a
     KeyError, ValueError or TypeError that the caller turns into a 400."""
@@ -273,7 +287,7 @@ def _sample_from_body(body: dict, server: "DatalakeServer") -> Sample:
         )
     max_future = server.max_future_skew_ms
     if max_future > 0 and timestamp > int(time.time() * 1000) + max_future:
-        raise ValueError(f"timestamp {timestamp} is more than {max_future} ms ahead of this machine's clock")
+        raise AheadOfClock(f"timestamp {timestamp} is more than {max_future} ms ahead of this machine's clock", timestamp)
     sequence = body.get("sequence", 0)
     if sequence is None:
         sequence = 0
@@ -282,6 +296,10 @@ def _sample_from_body(body: dict, server: "DatalakeServer") -> Sample:
         raise ValueError(f"sequence must be a whole number from 0 to {MAX_SEQUENCE}")
     sample = Sample(source_id=source_id, kind=kind, timestamp=timestamp, fields=fields, sequence=sequence)
     return sample
+
+
+# The disk is reported as unhealthy at this many times the room below which writing is refused.
+DISK_WARNING_FACTOR = 4
 
 
 class Handler(HostGuardMixin, HealthRouteMixin, MetricsHandlerMixin, BaseHTTPRequestHandler):
@@ -298,6 +316,64 @@ class Handler(HostGuardMixin, HealthRouteMixin, MetricsHandlerMixin, BaseHTTPReq
     # answered and the connection closed (see _finish_post).
     protocol_version = "HTTP/1.1"
     body_consumed = False
+
+    def has_credential(self) -> bool:
+        """Whether THIS request is asked for something a web page does not have. A token for one role protects only the routes of that
+        role: with the administrator token alone, writing and reading stay open and a foreign page must be kept out of them."""
+        if getattr(self.server, "identity_key", None) is not None:
+            return True
+        path = urlparse(self.path).path
+        if self.command in ("GET", "HEAD"):
+            if path == "/health":
+                return False
+            role = "admin" if path == "/downsample/plan" else "read"
+        else:
+            role = "ingest" if path in ("/ingest", "/ingest/batch", "/production-events") else "admin"
+        return bool(self.server.tokens.get(role))
+
+    def serve_metrics(self, authorized: bool = True) -> bool:
+        """The metrics of the family, plus how full the disk is and what was refused."""
+        if self.path.split("?", 1)[0] != "/metrics" or not authorized:
+            return super().serve_metrics(authorized)
+        try:
+            checks = self.metrics_checks()
+        except Exception:  # noqa: BLE001 - a check that cannot be made is a failed check
+            checks = {"checks": False}
+        text = self._service_metrics().render(checks) + self.server.storage_metrics()
+        body = text.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        return True
+
+    def _refuse_if_disk_low(self) -> bool:
+        """True after answering 507: refused before any write is tried."""
+        free_bytes = self.server.store.free_disk_bytes()
+        if free_bytes is None or free_bytes >= self.server.min_free_disk_bytes:
+            return False
+        self.server.count_rejected("disk")
+        _write_json(self, 507, {
+            "error": f"insufficient disk space: {free_bytes} byte(s) free, "
+                     f"{self.server.min_free_disk_bytes} required - refusing to ingest",
+        })
+        return True
+
+    def _refuse_if_clock_went_back(self, newest_sent: int) -> bool:
+        """True after answering 503 because THIS machine's clock is behind, which is not the sender's fault: the store already holds
+        samples from "the future". A 400 would make the collector throw the samples away for good; a 503 makes it keep them."""
+        skew = self.server.max_future_skew_ms
+        now = int(time.time() * 1000)
+        if skew <= 0 or newest_sent <= now + skew:
+            return False
+        stored = self.server.store.timestamp_range()[1]
+        if stored is None or stored <= now + skew:
+            return False
+        self.server.count_rejected("clock")
+        _write_json(self, 503, {"error": "the clock of this machine is behind the history it holds: set the time, then send again", "reason": "clock"},
+                    {"Retry-After": "60"})
+        return True
 
     def _authorize(self, role: str) -> bool:
         """True when this request may use ``role``; otherwise a 401 was already sent. A role with no token configured is open
@@ -426,7 +502,13 @@ class Handler(HostGuardMixin, HealthRouteMixin, MetricsHandlerMixin, BaseHTTPReq
         except socket.timeout:
             _write_json(self, 408, {"error": "request body timed out"})
             return
+        except AheadOfClock as e:
+            if not self._refuse_if_clock_went_back(e.timestamp):
+                self.server.count_rejected("invalid")
+                _write_json(self, 400, {"error": f"invalid sample: {e}"})
+            return
         except (KeyError, ValueError, TypeError, OverflowError, OSError, json.JSONDecodeError) as e:
+            self.server.count_rejected("invalid")
             _write_json(self, 400, {"error": f"invalid sample: {e}"})
             return
 
@@ -436,12 +518,7 @@ class Handler(HostGuardMixin, HealthRouteMixin, MetricsHandlerMixin, BaseHTTPReq
         # write has already started to fail. `free_disk_bytes()` is
         # `None` for a `:memory:` store (nothing to run out of), so this
         # only ever applies to a real on-disk deployment.
-        free_bytes = self.server.store.free_disk_bytes()
-        if free_bytes is not None and free_bytes < self.server.min_free_disk_bytes:
-            _write_json(self, 507, {
-                "error": f"insufficient disk space: {free_bytes} byte(s) free, "
-                         f"{self.server.min_free_disk_bytes} required - refusing to ingest",
-            })
+        if self._refuse_if_disk_low():
             return
 
         try:
@@ -474,6 +551,8 @@ class Handler(HostGuardMixin, HealthRouteMixin, MetricsHandlerMixin, BaseHTTPReq
                     raise TypeError(f"samples[{index}] must be an object")
                 try:
                     samples.append(_sample_from_body(item, self.server))
+                except AheadOfClock as e:
+                    raise AheadOfClock(f"samples[{index}]: {e}", e.timestamp) from None
                 except (KeyError, ValueError, TypeError, OverflowError) as e:
                     raise type(e)(f"samples[{index}]: {e}") from None
         except RequestBodyTooLarge as e:
@@ -485,15 +564,16 @@ class Handler(HostGuardMixin, HealthRouteMixin, MetricsHandlerMixin, BaseHTTPReq
         except socket.timeout:
             _write_json(self, 408, {"error": "request body timed out"})
             return
+        except AheadOfClock as e:
+            if not self._refuse_if_clock_went_back(e.timestamp):
+                self.server.count_rejected("invalid")
+                _write_json(self, 400, {"error": f"invalid batch: {e}"})
+            return
         except (KeyError, ValueError, TypeError, OverflowError, OSError, json.JSONDecodeError) as e:
+            self.server.count_rejected("invalid")
             _write_json(self, 400, {"error": f"invalid batch: {e}"})
             return
-        free_bytes = self.server.store.free_disk_bytes()
-        if free_bytes is not None and free_bytes < self.server.min_free_disk_bytes:
-            _write_json(self, 507, {
-                "error": f"insufficient disk space: {free_bytes} byte(s) free, "
-                         f"{self.server.min_free_disk_bytes} required - refusing to ingest",
-            })
+        if self._refuse_if_disk_low():
             return
         try:
             written = self.server.store.insert_many(samples)
@@ -539,12 +619,7 @@ class Handler(HostGuardMixin, HealthRouteMixin, MetricsHandlerMixin, BaseHTTPReq
         except (KeyError, ValueError, TypeError, OverflowError, OSError, json.JSONDecodeError) as e:
             _write_json(self, 400, {"error": f"invalid production event: {e}"})
             return
-        free_bytes = self.server.store.free_disk_bytes()
-        if free_bytes is not None and free_bytes < self.server.min_free_disk_bytes:
-            _write_json(self, 507, {
-                "error": f"insufficient disk space: {free_bytes} byte(s) free, "
-                         f"{self.server.min_free_disk_bytes} required - refusing to ingest",
-            })
+        if self._refuse_if_disk_low():
             return
         try:
             written = self.server.store.insert_many(samples)
@@ -559,6 +634,9 @@ class Handler(HostGuardMixin, HealthRouteMixin, MetricsHandlerMixin, BaseHTTPReq
             kind, field = body["kind"], body["field"]
             if not isinstance(kind, str) or not isinstance(field, str):
                 raise TypeError("kind and field must both be strings")
+            if body.get("remove") is True:
+                _write_json(self, 200, {"ok": True, "removed": self.server.store.remove_retention_policy(kind=kind, field=field)})
+                return
             self.server.store.set_retention_policy(
                 kind=kind,
                 field=field,
@@ -590,9 +668,11 @@ class Handler(HostGuardMixin, HealthRouteMixin, MetricsHandlerMixin, BaseHTTPReq
         """The store answers: the one thing this service cannot do without."""
         try:
             self.server.store.sample_count()
+            free = self.server.store.free_disk_bytes()
         except Exception:  # noqa: BLE001 - any failure of the store is an unhealthy store
             return {"store": False}
-        return {"store": True}
+        # said before writing stops: there is still room to act when the health turns to 0
+        return {"store": True, "disk": free is None or free >= self.server.min_free_disk_bytes * DISK_WARNING_FACTOR}
 
     def do_GET(self) -> None:  # noqa: N802
         # GET /health is closed (404) unless the operator opened it; open, it answers loopback, or a caller with the read or administrator token.
@@ -852,7 +932,7 @@ class Handler(HostGuardMixin, HealthRouteMixin, MetricsHandlerMixin, BaseHTTPReq
             _write_json(self, 400, {"error": f"invalid request: {e}"})
             return
         report = self.server.store.apply_downsample(
-            at_ms=self.server.clock(),
+            at_ms=self.server.store.reference_now(self.server.clock()),
             dry_run=dry_run,
             max_buckets=self.server.max_downsample_buckets,
             fine_rollups=self.server.enable_fine_rollups,
@@ -928,6 +1008,24 @@ class DatalakeServer(ThreadingHTTPServer):
 
     daemon_threads = True
 
+    def count_rejected(self, reason: str) -> None:
+        with self._rejected_lock:
+            self._rejected[reason] += 1
+
+    def storage_metrics(self) -> str:
+        """Lines for GET /metrics: room left on the disk, size of the database and refused writes by reason."""
+        lines = []
+        free, size = self.store.free_disk_bytes(), self.store.db_size_bytes()
+        if free is not None:
+            lines += ["# TYPE hydra_umc_datalake_free_disk_bytes gauge", f"hydra_umc_datalake_free_disk_bytes {free}"]
+        if size is not None:
+            lines += ["# TYPE hydra_umc_datalake_db_bytes gauge", f"hydra_umc_datalake_db_bytes {size}"]
+        with self._rejected_lock:
+            rejected = dict(self._rejected)
+        lines.append("# TYPE hydra_umc_datalake_rejected_total counter")
+        lines += [f'hydra_umc_datalake_rejected_total{{reason="{reason}"}} {rejected.get(reason, 0)}' for reason in ("clock", "disk", "invalid")]
+        return "\n".join(lines) + "\n"
+
     def __init__(
         self,
         address: tuple[str, int],
@@ -991,6 +1089,8 @@ class DatalakeServer(ThreadingHTTPServer):
         # GET and PUT /downsample/plan: off unless a plan manager is given (the routes do not exist otherwise)
         self.plan_admin = plan_admin if enable_downsampling else None
         self.health_open = False  # GET /health answers only when the operator opens it (health_route.py)
+        self._rejected: Counter[str] = Counter()
+        self._rejected_lock = threading.Lock()
         self.identity_key: bytes | None = None  # the signing key of HYDRA-UMC-SERVER, when the operator turned its identity on (server_identity.py)
         self.clock = clock
         if enable_downsampling:
